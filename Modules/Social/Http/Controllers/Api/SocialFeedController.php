@@ -5,6 +5,7 @@ namespace Modules\Social\Http\Controllers\Api;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\DB;
+use Modules\Social\Services\InstallmentPost;
 use Modules\Social\Services\SocialActorResolver;
 use Modules\Social\Services\SocialFeedService;
 use Modules\Social\Services\SocialSettingsService;
@@ -71,6 +72,8 @@ class SocialFeedController extends Controller
                 'api_enabled' => (bool)$settings['api_enabled'],
                 'public_feed_enabled' => (bool)$settings['public_feed_enabled'],
                 'customer_posting_enabled' => (bool)$settings['customer_posting_enabled'],
+                'customer_installment_posting_enabled' => !empty($settings['customer_posting_enabled'])
+                    && !empty($settings['customer_installment_posting_enabled']),
                 'connection' => 'mysql_feed',
                 'database' => $database,
                 'connected' => $connected,
@@ -182,14 +185,18 @@ class SocialFeedController extends Controller
     {
         $actor = $this->requireActor($request, $preferredType);
         $settings = SocialSettingsService::get();
-        if ($actor['type'] === SocialActorResolver::ACTOR_CUSTOMER && empty($settings['customer_posting_enabled'])) {
-            abort(403, 'Customer posting is disabled in Admin Social Panel.');
+        $isInstallment = $request->input('post_type') === InstallmentPost::TYPE;
+        if ($actor['type'] === SocialActorResolver::ACTOR_CUSTOMER) {
+            abort_if(empty($settings['customer_posting_enabled']), 403, 'Customer posting is disabled.');
+            abort_if($isInstallment && empty($settings['customer_installment_posting_enabled']), 403,
+                'Customer installment posting is disabled.');
         }
 
-        $validated = $request->validate([
+        $installmentRules = $isInstallment ? InstallmentPost::rules() : [];
+        $validated = $request->validate($installmentRules + [
             'location_id' => ['nullable', 'integer', 'min:1'],
             'location_name' => ['nullable', 'string', 'max:120'],
-            'post_type' => ['nullable', 'in:product_promo,photo,album,video,announcement,tips'],
+            'post_type' => ['nullable', 'in:product_promo,photo,album,video,announcement,tips,installment'],
             'title' => ['required', 'string', 'max:255'],
             'content' => ['nullable', 'string'],
             'language' => ['nullable', 'string', 'max:10'],
@@ -207,7 +214,9 @@ class SocialFeedController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Post published',
+            'message' => $created->status === 'pending'
+                ? 'Post submitted and waiting for staff/admin approval.'
+                : 'Post published',
             'data' => $created,
         ]);
     }
@@ -382,10 +391,13 @@ class SocialFeedController extends Controller
 
     public function store(Request $request)
     {
-        $validated = $request->validate([
+        $installmentRules = $request->input('post_type') === InstallmentPost::TYPE
+            ? InstallmentPost::rules()
+            : [];
+        $validated = $request->validate($installmentRules + [
             'location_id' => ['nullable', 'integer', 'min:1'],
             'location_name' => ['nullable', 'string', 'max:120'],
-            'post_type' => ['nullable', 'in:product_promo,photo,album,video,announcement,tips,share'],
+            'post_type' => ['nullable', 'in:product_promo,photo,album,video,announcement,tips,share,installment'],
             'shared_post_id' => ['nullable', 'integer', 'min:1'],
             'title' => ['required', 'string', 'max:255'],
             'content' => ['nullable', 'string'],
@@ -414,8 +426,28 @@ class SocialFeedController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Post published',
+            'message' => $created->status === 'pending'
+                ? 'Post submitted and waiting for staff/admin approval.'
+                : 'Post published',
             'data' => $created,
+        ]);
+    }
+
+    public function approve(Request $request, $post)
+    {
+        return response()->json([
+            'success' => true,
+            'message' => 'Post approved and published',
+            'data' => $this->feed->approvePost($request->user(), (int)$post),
+        ]);
+    }
+
+    public function reject(Request $request, $post)
+    {
+        return response()->json([
+            'success' => true,
+            'message' => 'Post rejected',
+            'data' => $this->feed->rejectPost($request->user(), (int)$post),
         ]);
     }
 

@@ -7,10 +7,14 @@ use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+use Modules\LoanManagement\Entities\LoanCustomer;
 use Modules\Social\Entities\SocialComment;
+use Modules\Social\Entities\SocialCustomerAutoApproval;
 use Modules\Social\Entities\SocialPost;
 use Modules\Social\Entities\SocialReaction;
 use Modules\Social\Entities\SocialReport;
+use Modules\Social\Services\InstallmentPost;
 use Modules\Social\Services\SocialFeedService;
 use Modules\Social\Services\SocialSettingsService;
 
@@ -23,13 +27,17 @@ class SocialAdminController extends Controller
 
     protected function authorizePanel(string $permission): void
     {
+        abort_unless($this->canAccessPanel($permission), 403, 'Unauthorized action.');
+    }
+
+    protected function canAccessPanel(string $permission): bool
+    {
         $user = auth()->user();
-        $allowed = $user && (
+        return $user && (
             $user->can($permission)
             || $user->can('superadmin')
             || $user->can('business_settings.access')
         );
-        abort_unless($allowed, 403, 'Unauthorized action.');
     }
 
     public function postsIndex(Request $request)
@@ -39,6 +47,7 @@ class SocialAdminController extends Controller
         $settings = SocialSettingsService::get();
         $posts = SocialPost::query()
             ->with('media')
+            ->orderByRaw("CASE WHEN status = 'pending' THEN 0 ELSE 1 END")
             ->orderByDesc('is_pinned')
             ->orderByDesc('id')
             ->limit(100)
@@ -46,23 +55,29 @@ class SocialAdminController extends Controller
 
         $stats = [
             'total_posts' => SocialPost::query()->count(),
+            'pending_posts' => SocialPost::query()->where('status', 'pending')->count(),
             'published_posts' => SocialPost::query()->where('status', 'published')->count(),
             'total_reactions' => SocialReaction::query()->count(),
             'total_comments' => SocialComment::query()->count(),
             'open_reports' => SocialReport::query()->where('status', 'open')->count(),
         ];
 
-        return view('social::admin.posts', compact('settings', 'posts', 'stats'));
+        $canManageAutoApproval = $this->canAccessPanel('social.settings');
+
+        return view('social::admin.posts', compact('settings', 'posts', 'stats', 'canManageAutoApproval'));
     }
 
     public function storePost(Request $request)
     {
         $this->authorizePanel('social.create');
 
-        $validated = $request->validate([
+        $installmentRules = $request->input('post_type') === InstallmentPost::TYPE
+            ? InstallmentPost::rules()
+            : [];
+        $validated = $request->validate($installmentRules + [
             'title' => ['required', 'string', 'max:255'],
             'content' => ['nullable', 'string'],
-            'post_type' => ['nullable', 'in:product_promo,photo,album,video,announcement,tips'],
+            'post_type' => ['nullable', 'in:product_promo,photo,album,video,announcement,tips,installment'],
             'price' => ['nullable', 'numeric', 'min:0'],
             'currency' => ['nullable', 'string', 'max:10'],
             'estimated_monthly_payment' => ['nullable', 'numeric', 'min:0'],
@@ -192,6 +207,19 @@ class SocialAdminController extends Controller
             ->with('status', ['success' => true, 'msg' => "Post status updated to {$row->status}."]);
     }
 
+    public function rejectPost(int $post)
+    {
+        $this->authorizePanel('social.create');
+        $row = SocialPost::query()->findOrFail($post);
+        $row->status = 'rejected';
+        $row->save();
+        $this->bumpCache();
+
+        return redirect()
+            ->route('social.admin.posts.index')
+            ->with('status', ['success' => true, 'msg' => 'Post rejected.']);
+    }
+
     public function destroyPost(int $post)
     {
         $this->authorizePanel('social.create');
@@ -234,6 +262,7 @@ class SocialAdminController extends Controller
 
         $settings = SocialSettingsService::get();
         $dbStatus = ['connected' => false, 'database' => null, 'posts_count' => 0];
+        $autoApprovals = null;
         try {
             $conn = DB::connection('mysql_feed');
             $conn->getPdo();
@@ -246,7 +275,19 @@ class SocialAdminController extends Controller
             $dbStatus['connected'] = false;
         }
 
-        return view('social::admin.settings', compact('settings', 'dbStatus'));
+        try {
+            if ($dbStatus['connected'] && SocialCustomerAutoApproval::available()) {
+                $autoApprovals = SocialCustomerAutoApproval::query()
+                    ->with('customer:id,name,khmer_name')
+                    ->orderBy('customer_id')
+                    ->paginate(15, ['*'], 'auto_approval_page')
+                    ->fragment('customer-auto-approval');
+            }
+        } catch (\Illuminate\Database\QueryException $e) {
+            report($e);
+        }
+
+        return view('social::admin.settings', compact('settings', 'dbStatus', 'autoApprovals'));
     }
 
     public function settingsUpdate(Request $request)
@@ -269,12 +310,46 @@ class SocialAdminController extends Controller
             'api_enabled' => $request->boolean('api_enabled'),
             'public_feed_enabled' => $request->boolean('public_feed_enabled'),
             'customer_posting_enabled' => $request->boolean('customer_posting_enabled'),
+            'customer_installment_posting_enabled' => $request->boolean('customer_installment_posting_enabled'),
             'allow_video_transcode' => $request->boolean('allow_video_transcode'),
         ]));
 
         return redirect()
             ->route('social.admin.settings.index')
             ->with('status', ['success' => true, 'msg' => 'Social Platform API settings saved.']);
+    }
+
+    public function enableCustomerAutoApproval(Request $request)
+    {
+        $this->authorizePanel('social.settings');
+        $data = $request->validate([
+            'auto_approve_customer_id' => [
+                'required', 'integer', 'min:1',
+                Rule::exists(LoanCustomer::class, 'id')->whereNull('deleted_at'),
+            ],
+        ]);
+
+        abort_unless(SocialCustomerAutoApproval::available(), 503, 'Customer auto-approval is unavailable.');
+        SocialCustomerAutoApproval::query()->insertOrIgnore([
+            'customer_id' => $data['auto_approve_customer_id'],
+        ]);
+
+        return $this->autoApprovalRedirect('Auto-approval enabled for new posts by this customer.');
+    }
+
+    public function disableCustomerAutoApproval(int $customer)
+    {
+        $this->authorizePanel('social.settings');
+        abort_unless(SocialCustomerAutoApproval::available(), 503, 'Customer auto-approval is unavailable.');
+        SocialCustomerAutoApproval::query()->whereKey($customer)->delete();
+
+        return $this->autoApprovalRedirect('New posts by this customer will need approval.');
+    }
+
+    protected function autoApprovalRedirect(string $message)
+    {
+        return redirect()->to(route('social.admin.settings.index') . '#customer-auto-approval')
+            ->with('status', ['success' => true, 'msg' => $message]);
     }
 
     protected function bumpCache(): void

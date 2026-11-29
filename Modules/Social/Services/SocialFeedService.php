@@ -14,6 +14,7 @@ use Modules\LoanManagement\Services\FileUploadService;
 use Modules\LoanManagement\Services\LoanNotificationService;
 use Modules\Social\Entities\SocialBookmark;
 use Modules\Social\Entities\SocialComment;
+use Modules\Social\Entities\SocialCustomerAutoApproval;
 use Modules\Social\Entities\SocialFollow;
 use Modules\Social\Entities\SocialMedia;
 use Modules\Social\Entities\SocialPost;
@@ -53,9 +54,16 @@ class SocialFeedService
             $limit
         );
 
+        $type = trim($postType ?? '');
+        $postTypes = match ($type) {
+            '', 'all' => [],
+            'product_promo' => ['product_promo', InstallmentPost::TYPE],
+            default => [$type],
+        };
+
         $settings = SocialSettingsService::get();
         $ttl = max(0, (int)($settings['cache_ttl_seconds'] ?? config('social.cache_ttl_seconds', 45)));
-        $rows = Cache::remember($cacheKey, now()->addSeconds($ttl), function () use ($locationId, $postType, $cursor, $limit) {
+        $rows = Cache::remember($cacheKey, now()->addSeconds($ttl), function () use ($locationId, $postTypes, $cursor, $limit) {
             $query = SocialPost::query()
                 ->with(['media', 'sharedPost'])
                 ->where('status', 'published')
@@ -70,8 +78,8 @@ class SocialFeedService
                 });
             }
 
-            if ($postType !== null && trim($postType) !== '' && $postType !== 'all') {
-                $query->where('post_type', trim($postType));
+            if ($postTypes !== []) {
+                $query->whereIn('post_type', $postTypes);
             }
 
             if ($cursor !== null && $cursor > 0) {
@@ -86,6 +94,23 @@ class SocialFeedService
         });
 
         if ($actorId !== null && $actorId > 0) {
+            if ($cursor === null || $cursor === 0) {
+                $ownPendingQuery = SocialPost::query()
+                    ->with(['media', 'sharedPost'])
+                    ->where('author_type', $actorType)
+                    ->where('author_id', $actorId)
+                    ->where('status', 'pending');
+
+                if ($postTypes !== []) {
+                    $ownPendingQuery->whereIn('post_type', $postTypes);
+                }
+
+                $ownPending = $ownPendingQuery->orderByDesc('id')->limit(10)->get();
+                if ($ownPending->isNotEmpty()) {
+                    $rows = $ownPending->concat($rows)->unique('id')->values();
+                }
+            }
+
             $blockedPairs = SocialUserBlock::query()
                 ->where('blocker_type', $actorType)
                 ->where('blocker_id', $actorId)
@@ -141,7 +166,16 @@ class SocialFeedService
     {
         $post = SocialPost::query()
             ->with(['media', 'sharedPost'])
-            ->where('status', 'published')
+            ->where(function ($q) use ($actorId, $actorType) {
+                $q->where('status', 'published');
+                if ($actorId !== null && $actorId > 0) {
+                    $q->orWhere(function ($own) use ($actorId, $actorType) {
+                        $own->where('status', 'pending')
+                            ->where('author_type', $actorType)
+                            ->where('author_id', $actorId);
+                    });
+                }
+            })
             ->findOrFail($postId);
 
         $reaction = $actorId
@@ -366,7 +400,18 @@ class SocialFeedService
             ? $this->branchPerms->resolveRequestedLocationId($actor, $payload['location_id'] ?? null)
             : ($payload['location_id'] ?? null);
 
-        return DB::connection('mysql_feed')->transaction(function () use ($actor, $actorType, $actorName, $businessId, $locationId, $payload, $mediaUrls, $thumbnailUrl) {
+        $staffCanPublish = $actorType === SocialActorResolver::ACTOR_STAFF && (
+            $this->branchPerms->isOwnerOrAdmin($actor)
+            || $this->branchPerms->hasPermission($actor, 'loan.feed.publish')
+        );
+        $isInstallment = ($payload['post_type'] ?? null) === InstallmentPost::TYPE;
+
+        return DB::connection('mysql_feed')->transaction(function () use ($isInstallment, $actor, $actorType, $actorName, $businessId, $locationId, $payload, $mediaUrls, $thumbnailUrl, $staffCanPublish) {
+            $customerCanPublish = $actorType === SocialActorResolver::ACTOR_CUSTOMER
+                && SocialCustomerAutoApproval::available()
+                && SocialCustomerAutoApproval::query()->whereKey($actor->id)->exists();
+            $canPublish = $staffCanPublish || $customerCanPublish;
+
             $post = SocialPost::create([
                 'uuid' => (string)Str::uuid(),
                 'business_id' => $businessId,
@@ -377,16 +422,17 @@ class SocialFeedService
                 'author_name' => $actorName,
                 'post_type' => $payload['post_type'] ?? (empty($mediaUrls) ? 'tips' : 'photo'),
                 'title' => (string)$payload['title'],
-                'content' => $payload['content'] ?? null,
+                'content' => $isInstallment ? InstallmentPost::content($payload) : ($payload['content'] ?? null),
                 'language' => $payload['language'] ?? 'km',
                 'country_code' => $payload['country_code'] ?? 'KH',
+                'price' => $isInstallment ? $payload['price'] : null,
                 'cta_type' => 'none',
                 'media_urls' => $mediaUrls,
                 'thumbnail_url' => $thumbnailUrl ?: ($mediaUrls[0] ?? null),
                 'visibility' => 'public',
                 'is_pinned' => false,
-                'status' => 'published',
-                'published_at' => now(),
+                'status' => $canPublish ? 'published' : 'pending',
+                'published_at' => $canPublish ? now() : null,
             ]);
 
             $this->persistMediaItems($post, $mediaUrls, $thumbnailUrl);
@@ -496,7 +542,11 @@ class SocialFeedService
             abort(403, 'Forbidden');
         }
 
-        $query = SocialPost::query()->with(['media'])->orderByDesc('is_pinned')->orderByDesc('id');
+        $query = SocialPost::query()
+            ->with(['media'])
+            ->orderByRaw("CASE WHEN status = 'pending' THEN 0 ELSE 1 END")
+            ->orderByDesc('is_pinned')
+            ->orderByDesc('id');
         $businessId = $this->branchPerms->getBusinessId($staff);
         if ($businessId) {
             $query->where(function ($q) use ($businessId) {
@@ -549,6 +599,11 @@ class SocialFeedService
             && !$this->branchPerms->isOwnerOrAdmin($staff)
             && !$this->branchPerms->hasPermission($staff, 'loan.feed.publish')) {
             $status = 'draft';
+        }
+
+        if (($payload['post_type'] ?? null) === InstallmentPost::TYPE) {
+            $payload['content'] = InstallmentPost::content($payload);
+            $payload['estimated_monthly_payment'] = null;
         }
 
         return DB::connection('mysql_feed')->transaction(function () use ($staff, $payload, $businessId, $locationId, $mediaUrls, $thumbnailUrl, $status) {
@@ -605,6 +660,49 @@ class SocialFeedService
 
         $post->delete();
         $this->bumpFeedCacheVersion();
+    }
+
+    public function approvePost($staff, int $postId): SocialPost
+    {
+        if (!$this->branchPerms->isOwnerOrAdmin($staff)
+            && !$this->branchPerms->hasPermission($staff, 'loan.feed.publish')
+            && !$this->branchPerms->hasPermission($staff, 'loan.feed.create')
+            && !$this->branchPerms->hasPermission($staff, 'loan.feed.delete')) {
+            abort(403, 'You do not have permission to approve feed posts.');
+        }
+
+        $post = SocialPost::query()->with('media')->findOrFail($postId);
+        if (!$this->branchPerms->canAccessLocation($staff, $post->location_id)) {
+            abort(403, 'Branch access denied.');
+        }
+
+        $post->status = 'published';
+        $post->published_at = $post->published_at ?: now();
+        $post->save();
+        $this->bumpFeedCacheVersion();
+
+        return $post;
+    }
+
+    public function rejectPost($staff, int $postId): SocialPost
+    {
+        if (!$this->branchPerms->isOwnerOrAdmin($staff)
+            && !$this->branchPerms->hasPermission($staff, 'loan.feed.publish')
+            && !$this->branchPerms->hasPermission($staff, 'loan.feed.create')
+            && !$this->branchPerms->hasPermission($staff, 'loan.feed.delete')) {
+            abort(403, 'You do not have permission to reject feed posts.');
+        }
+
+        $post = SocialPost::query()->with('media')->findOrFail($postId);
+        if (!$this->branchPerms->canAccessLocation($staff, $post->location_id)) {
+            abort(403, 'Branch access denied.');
+        }
+
+        $post->status = 'rejected';
+        $post->save();
+        $this->bumpFeedCacheVersion();
+
+        return $post;
     }
 
     public function listReports($staff)

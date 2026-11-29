@@ -53,6 +53,8 @@ Route::prefix('social')->name('social.')->group(function () {
     Route::middleware('auth:api')->group(function () {
         Route::get('/feed', [SocialFeedController::class, 'staffIndex'])->name('staff.feed.index');
         Route::post('/feed', [SocialFeedController::class, 'store'])->name('staff.feed.store');
+        Route::post('/feed/{post}/approve', [SocialFeedController::class, 'approve'])->whereNumber('post')->name('staff.feed.approve');
+        Route::post('/feed/{post}/reject', [SocialFeedController::class, 'reject'])->whereNumber('post')->name('staff.feed.reject');
         Route::delete('/feed/{post}', [SocialFeedController::class, 'destroy'])->name('staff.feed.destroy');
         Route::post('/feed/presign-upload', [SocialFeedController::class, 'presignUpload'])->name('staff.feed.presign');
         Route::get('/feed/reports', [SocialFeedController::class, 'reports'])->name('staff.feed.reports');

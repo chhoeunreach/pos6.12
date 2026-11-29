@@ -17,6 +17,7 @@ Route::middleware(['web', 'auth', 'SetSessionData', 'language', 'timezone', 'Adm
         Route::post('/posts/seed-sample', [SocialAdminController::class, 'seedSamplePosts'])->name('posts.seed_sample');
         Route::post('/posts/{post}/pin', [SocialAdminController::class, 'togglePin'])->name('posts.pin');
         Route::post('/posts/{post}/status', [SocialAdminController::class, 'toggleStatus'])->name('posts.status');
+        Route::post('/posts/{post}/reject', [SocialAdminController::class, 'rejectPost'])->name('posts.reject');
         Route::delete('/posts/{post}', [SocialAdminController::class, 'destroyPost'])->name('posts.destroy');
 
         Route::get('/reports', [SocialAdminController::class, 'reportsIndex'])->name('reports.index');
@@ -24,4 +25,8 @@ Route::middleware(['web', 'auth', 'SetSessionData', 'language', 'timezone', 'Adm
 
         Route::get('/settings', [SocialAdminController::class, 'settingsIndex'])->name('settings.index');
         Route::post('/settings', [SocialAdminController::class, 'settingsUpdate'])->name('settings.update');
+        Route::post('/settings/customer-auto-approvals', [SocialAdminController::class, 'enableCustomerAutoApproval'])
+            ->name('settings.auto_approval.enable');
+        Route::delete('/settings/customer-auto-approvals/{customer}', [SocialAdminController::class, 'disableCustomerAutoApproval'])
+            ->whereNumber('customer')->name('settings.auto_approval.disable');
     });
