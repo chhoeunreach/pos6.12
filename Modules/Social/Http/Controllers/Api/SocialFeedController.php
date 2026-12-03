@@ -26,7 +26,26 @@ class SocialFeedController extends Controller
                 ], 503);
             }
             return $next($request);
-        })->except(['health']);
+        })->except(['health', 'publicConfig']);
+    }
+
+    public function publicConfig()
+    {
+        $settings = SocialSettingsService::get();
+        return response()->json([
+            'success' => true,
+            'message' => 'Social access configuration',
+            'data' => [
+                'api_enabled' => (bool)$settings['api_enabled'],
+                'public_feed_enabled' => (bool)$settings['public_feed_enabled'],
+                'public_playlists_enabled' => !array_key_exists('public_playlists_enabled', $settings)
+                    || !empty($settings['public_playlists_enabled']),
+                'customer_posting_enabled' => (bool)$settings['customer_posting_enabled'],
+                'customer_installment_posting_enabled' => !empty($settings['customer_posting_enabled'])
+                    && !empty($settings['customer_installment_posting_enabled']),
+                'default_language' => $settings['default_language'] ?? 'km',
+            ],
+        ]);
     }
 
     public function health()
@@ -71,6 +90,8 @@ class SocialFeedController extends Controller
                 'mode' => $settings['mode'],
                 'api_enabled' => (bool)$settings['api_enabled'],
                 'public_feed_enabled' => (bool)$settings['public_feed_enabled'],
+                'public_playlists_enabled' => !array_key_exists('public_playlists_enabled', $settings)
+                    || !empty($settings['public_playlists_enabled']),
                 'customer_posting_enabled' => (bool)$settings['customer_posting_enabled'],
                 'customer_installment_posting_enabled' => !empty($settings['customer_posting_enabled'])
                     && !empty($settings['customer_installment_posting_enabled']),
@@ -101,8 +122,16 @@ class SocialFeedController extends Controller
     public function publicIndex(Request $request)
     {
         $settings = SocialSettingsService::get();
-        if (empty($settings['public_feed_enabled'])) {
-            abort(403, 'Public Social Feed is disabled in Admin Social Panel.');
+        $actor = $this->resolveActor($request);
+        $publicFeedEnabled = !empty($settings['public_feed_enabled']);
+        $publicPlaylistsEnabled = !array_key_exists('public_playlists_enabled', $settings)
+            || !empty($settings['public_playlists_enabled']);
+        if (!$publicFeedEnabled && $actor === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Authentication required. Social Feed requires login.',
+                'requires_login' => true,
+            ], 401);
         }
 
         $locationId = $request->query('location_id') ? (int)$request->query('location_id') : null;
@@ -110,7 +139,6 @@ class SocialFeedController extends Controller
         $cursor = $request->query('cursor') ? (int)$request->query('cursor') : null;
         $defaultLimit = (int)($settings['per_page_limit'] ?? 15);
         $limit = (int)$request->query('limit', $request->query('per_page', $defaultLimit));
-        $actor = $this->resolveActor($request);
 
         $result = $this->feed->listPublicFeed(
             $locationId,
@@ -130,6 +158,10 @@ class SocialFeedController extends Controller
                 'has_more' => $result['has_more'],
                 'mode' => $settings['mode'],
                 'platform_name' => $settings['platform_name'],
+                'access' => [
+                    'public_feed_enabled' => $publicFeedEnabled,
+                    'public_playlists_enabled' => $publicPlaylistsEnabled,
+                ],
             ],
         ]);
     }
@@ -137,11 +169,14 @@ class SocialFeedController extends Controller
     public function publicShow(Request $request, $post)
     {
         $settings = SocialSettingsService::get();
-        if (empty($settings['public_feed_enabled'])) {
-            abort(403, 'Public Social Feed is disabled in Admin Social Panel.');
-        }
-
         $actor = $this->resolveActor($request);
+        if (empty($settings['public_feed_enabled']) && $actor === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Authentication required. Social Feed requires login.',
+                'requires_login' => true,
+            ], 401);
+        }
         $item = $this->feed->showPublicPost(
             (int)$post,
             $actor ? (int)$actor['id'] : null,
@@ -157,6 +192,15 @@ class SocialFeedController extends Controller
 
     public function publicComments(Request $request, $post)
     {
+        $settings = SocialSettingsService::get();
+        $actor = $this->resolveActor($request);
+        if (empty($settings['public_feed_enabled']) && $actor === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Authentication required. Social Feed requires login.',
+                'requires_login' => true,
+            ], 401);
+        }
         $parentId = $request->query('parent_id') ? (int)$request->query('parent_id') : null;
         $limit = (int)$request->query('limit', 30);
 

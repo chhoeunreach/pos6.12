@@ -309,6 +309,7 @@ class SocialAdminController extends Controller
         SocialSettingsService::save(array_merge($validated, [
             'api_enabled' => $request->boolean('api_enabled'),
             'public_feed_enabled' => $request->boolean('public_feed_enabled'),
+            'public_playlists_enabled' => $request->boolean('public_playlists_enabled'),
             'customer_posting_enabled' => $request->boolean('customer_posting_enabled'),
             'customer_installment_posting_enabled' => $request->boolean('customer_installment_posting_enabled'),
             'allow_video_transcode' => $request->boolean('allow_video_transcode'),

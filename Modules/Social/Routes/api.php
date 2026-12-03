@@ -8,6 +8,7 @@ Route::prefix('social')->name('social.')->group(function () {
     Route::get('/health', [SocialFeedController::class, 'health'])->name('health');
 
     Route::prefix('public')->middleware(['throttle:60,1'])->group(function () {
+        Route::get('/config', [SocialFeedController::class, 'publicConfig'])->name('public.config');
         Route::get('/feed', [SocialFeedController::class, 'publicIndex'])->name('public.feed');
         Route::get('/feed/{post}', [SocialFeedController::class, 'publicShow'])->name('public.feed.show');
         Route::get('/feed/{post}/comments', [SocialFeedController::class, 'publicComments'])->name('public.feed.comments');

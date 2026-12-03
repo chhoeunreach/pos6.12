@@ -14,6 +14,7 @@ class SocialSetting extends Model
         'mode',
         'api_enabled',
         'public_feed_enabled',
+        'public_playlists_enabled',
         'customer_posting_enabled',
         'customer_installment_posting_enabled',
         'allow_video_transcode',
@@ -29,6 +30,7 @@ class SocialSetting extends Model
     protected $casts = [
         'api_enabled' => 'boolean',
         'public_feed_enabled' => 'boolean',
+        'public_playlists_enabled' => 'boolean',
         'customer_posting_enabled' => 'boolean',
         'customer_installment_posting_enabled' => 'boolean',
         'allow_video_transcode' => 'boolean',

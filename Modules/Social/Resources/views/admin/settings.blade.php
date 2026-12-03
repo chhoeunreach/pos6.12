@@ -30,7 +30,12 @@
                             <label><input type="checkbox" name="api_enabled" value="1" @checked(!empty($settings['api_enabled']))> Enable Social Platform API</label>
                         </div>
                         <div class="col-md-6 form-group">
-                            <label><input type="checkbox" name="public_feed_enabled" value="1" @checked(!empty($settings['public_feed_enabled']))> Allow Public Guest Browsing</label>
+                            <label><input type="checkbox" name="public_feed_enabled" value="1" @checked(!empty($settings['public_feed_enabled']))> Allow Public Social Feed (No Login)</label>
+                            <p class="help-block">Unchecked = Require login to view Social Feed (បិទ = តម្រូវឱ្យ Login ទើបមើល Social Feed បាន).</p>
+                        </div>
+                        <div class="col-md-6 form-group">
+                            <label><input type="checkbox" name="public_playlists_enabled" value="1" @checked(!isset($settings['public_playlists_enabled']) || !empty($settings['public_playlists_enabled']))> Allow Public Videos &amp; Playlists (No Login)</label>
+                            <p class="help-block">Unchecked = Require login to use Videos &amp; Playlists (បិទ = តម្រូវឱ្យ Login ទើបប្រើ វីដេអូ &amp; Playlist បាន).</p>
                         </div>
                         <div class="col-md-6 form-group">
                             <label><input type="checkbox" name="customer_posting_enabled" value="1" @checked(!empty($settings['customer_posting_enabled']))> Allow Customer Posts</label>
