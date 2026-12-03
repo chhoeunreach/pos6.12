@@ -38,6 +38,35 @@ class InstallmentPost
         ]);
     }
 
+    /**
+     * @return array<int, array{months: int, monthly_payment: float}>
+     */
+    public static function plans(array $payload): array
+    {
+        $plans = [];
+        foreach ([12, 6, 3] as $months) {
+            $key = "monthly_{$months}";
+            if (isset($payload[$key]) && (float)$payload[$key] > 0) {
+                $plans[] = [
+                    'months' => $months,
+                    'monthly_payment' => round((float)$payload[$key], 2),
+                ];
+            }
+        }
+
+        return $plans;
+    }
+
+    public static function lowestMonthly(array $payload): ?float
+    {
+        $plans = self::plans($payload);
+        if ($plans === []) {
+            return null;
+        }
+
+        return min(array_column($plans, 'monthly_payment'));
+    }
+
     private static function formatAmount(string|int|float $amount): string
     {
         [$whole, $fraction] = array_pad(explode('.', (string)$amount, 2), 2, '');

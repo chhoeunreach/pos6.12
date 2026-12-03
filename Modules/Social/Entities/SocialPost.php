@@ -31,8 +31,10 @@ class SocialPost extends Model
         'country_code',
         'pos_product_id',
         'price',
+        'down_payment',
         'currency',
         'estimated_monthly_payment',
+        'installment_plans',
         'cta_type',
         'cta_phone',
         'media_urls',
@@ -50,7 +52,9 @@ class SocialPost extends Model
 
     protected $casts = [
         'price' => 'float',
+        'down_payment' => 'float',
         'estimated_monthly_payment' => 'float',
+        'installment_plans' => 'array',
         'media_urls' => 'array',
         'is_pinned' => 'boolean',
         'likes_count' => 'integer',

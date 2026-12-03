@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Redis;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Modules\LoanManagement\Services\BranchPermissionService;
@@ -405,14 +406,23 @@ class SocialFeedService
             || $this->branchPerms->hasPermission($actor, 'loan.feed.publish')
         );
         $isInstallment = ($payload['post_type'] ?? null) === InstallmentPost::TYPE;
+        $supportsPlanColumns = Schema::connection('mysql_feed')->hasColumn('social_posts', 'down_payment')
+            && Schema::connection('mysql_feed')->hasColumn('social_posts', 'installment_plans');
+        $installmentPlans = $isInstallment
+            ? InstallmentPost::plans($payload)
+            : $this->normalizeInstallmentPlans($payload['installment_plans'] ?? null);
+        $downPayment = isset($payload['down_payment']) && $payload['down_payment'] !== ''
+            ? round((float)$payload['down_payment'], 2)
+            : null;
+        $estimatedMonthly = $payload['estimated_monthly_payment'] ?? ($isInstallment ? InstallmentPost::lowestMonthly($payload) : null);
 
-        return DB::connection('mysql_feed')->transaction(function () use ($isInstallment, $actor, $actorType, $actorName, $businessId, $locationId, $payload, $mediaUrls, $thumbnailUrl, $staffCanPublish) {
+        return DB::connection('mysql_feed')->transaction(function () use ($isInstallment, $actor, $actorType, $actorName, $businessId, $locationId, $payload, $mediaUrls, $thumbnailUrl, $staffCanPublish, $supportsPlanColumns, $installmentPlans, $downPayment, $estimatedMonthly) {
             $customerCanPublish = $actorType === SocialActorResolver::ACTOR_CUSTOMER
                 && SocialCustomerAutoApproval::available()
                 && SocialCustomerAutoApproval::query()->whereKey($actor->id)->exists();
             $canPublish = $staffCanPublish || $customerCanPublish;
 
-            $post = SocialPost::create([
+            $attributes = [
                 'uuid' => (string)Str::uuid(),
                 'business_id' => $businessId,
                 'location_id' => $locationId,
@@ -425,15 +435,23 @@ class SocialFeedService
                 'content' => $isInstallment ? InstallmentPost::content($payload) : ($payload['content'] ?? null),
                 'language' => $payload['language'] ?? 'km',
                 'country_code' => $payload['country_code'] ?? 'KH',
-                'price' => $isInstallment ? $payload['price'] : null,
-                'cta_type' => 'none',
+                'price' => $isInstallment ? $payload['price'] : ($payload['price'] ?? null),
+                'estimated_monthly_payment' => $estimatedMonthly,
+                'cta_type' => $isInstallment ? 'chat' : 'none',
                 'media_urls' => $mediaUrls,
                 'thumbnail_url' => $thumbnailUrl ?: ($mediaUrls[0] ?? null),
                 'visibility' => 'public',
                 'is_pinned' => false,
                 'status' => $canPublish ? 'published' : 'pending',
                 'published_at' => $canPublish ? now() : null,
-            ]);
+            ];
+
+            if ($supportsPlanColumns) {
+                $attributes['down_payment'] = $downPayment;
+                $attributes['installment_plans'] = $installmentPlans ?: null;
+            }
+
+            $post = SocialPost::create($attributes);
 
             $this->persistMediaItems($post, $mediaUrls, $thumbnailUrl);
             $this->bumpFeedCacheVersion();
@@ -603,11 +621,23 @@ class SocialFeedService
 
         if (($payload['post_type'] ?? null) === InstallmentPost::TYPE) {
             $payload['content'] = InstallmentPost::content($payload);
-            $payload['estimated_monthly_payment'] = null;
+            $payload['installment_plans'] = InstallmentPost::plans($payload);
+            $payload['estimated_monthly_payment'] = InstallmentPost::lowestMonthly($payload);
         }
 
-        return DB::connection('mysql_feed')->transaction(function () use ($staff, $payload, $businessId, $locationId, $mediaUrls, $thumbnailUrl, $status) {
-            $post = SocialPost::create([
+        $normalizedPlans = $this->normalizeInstallmentPlans($payload['installment_plans'] ?? null);
+        $estimatedMonthly = $payload['estimated_monthly_payment'] ?? null;
+        if (($estimatedMonthly === null || (float)$estimatedMonthly <= 0) && !empty($normalizedPlans)) {
+            $estimatedMonthly = min(array_column($normalizedPlans, 'monthly_payment'));
+        }
+        $downPayment = isset($payload['down_payment']) && $payload['down_payment'] !== ''
+            ? round((float)$payload['down_payment'], 2)
+            : null;
+        $supportsPlanColumns = Schema::connection('mysql_feed')->hasColumn('social_posts', 'down_payment')
+            && Schema::connection('mysql_feed')->hasColumn('social_posts', 'installment_plans');
+
+        return DB::connection('mysql_feed')->transaction(function () use ($staff, $payload, $businessId, $locationId, $mediaUrls, $thumbnailUrl, $status, $estimatedMonthly, $downPayment, $normalizedPlans, $supportsPlanColumns) {
+            $attributes = [
                 'uuid' => (string)Str::uuid(),
                 'business_id' => $businessId,
                 'location_id' => $locationId,
@@ -624,7 +654,7 @@ class SocialFeedService
                 'pos_product_id' => $payload['pos_product_id'] ?? null,
                 'price' => $payload['price'] ?? null,
                 'currency' => strtoupper((string)($payload['currency'] ?? 'USD')),
-                'estimated_monthly_payment' => $payload['estimated_monthly_payment'] ?? null,
+                'estimated_monthly_payment' => $estimatedMonthly,
                 'cta_type' => $payload['cta_type'] ?? 'chat',
                 'cta_phone' => $payload['cta_phone'] ?? null,
                 'media_urls' => $mediaUrls,
@@ -633,7 +663,14 @@ class SocialFeedService
                 'is_pinned' => (bool)($payload['is_pinned'] ?? false),
                 'status' => $status,
                 'published_at' => $status === 'published' ? now() : null,
-            ]);
+            ];
+
+            if ($supportsPlanColumns) {
+                $attributes['down_payment'] = $downPayment;
+                $attributes['installment_plans'] = $normalizedPlans ?: null;
+            }
+
+            $post = SocialPost::create($attributes);
 
             $this->persistMediaItems($post, $mediaUrls, $thumbnailUrl);
             $this->bumpFeedCacheVersion();
@@ -644,6 +681,40 @@ class SocialFeedService
 
             return $post->load('media');
         });
+    }
+
+    /**
+     * @param mixed $rawPlans
+     * @return array<int, array{months: int, monthly_payment: float}>
+     */
+    protected function normalizeInstallmentPlans($rawPlans): array
+    {
+        if (is_string($rawPlans) && trim($rawPlans) !== '') {
+            $decoded = json_decode($rawPlans, true);
+            $rawPlans = is_array($decoded) ? $decoded : [];
+        }
+        if (!is_array($rawPlans)) {
+            return [];
+        }
+
+        $byMonths = [];
+        foreach ($rawPlans as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $months = (int)($row['months'] ?? 0);
+            $monthly = isset($row['monthly_payment']) ? (float)$row['monthly_payment'] : 0.0;
+            if ($months <= 0 || $months > 120 || $monthly <= 0) {
+                continue;
+            }
+            $byMonths[$months] = [
+                'months' => $months,
+                'monthly_payment' => round($monthly, 2),
+            ];
+        }
+
+        krsort($byMonths);
+        return array_values($byMonths);
     }
 
     public function deletePost($staff, int $postId): void
