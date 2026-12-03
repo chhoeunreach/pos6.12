@@ -153,7 +153,7 @@ class SocialFeedService
             $post->setAttribute('my_reaction', $myReaction);
             $post->setAttribute('is_liked', $myReaction !== null);
             $post->setAttribute('is_bookmarked', in_array($post->id, $bookmarkedPostIds, true));
-            return $post;
+            return $this->normalizePostMediaUrls($post);
         });
 
         return [
@@ -198,7 +198,7 @@ class SocialFeedService
         $post->setAttribute('is_liked', $reaction !== null);
         $post->setAttribute('is_bookmarked', $isBookmarked);
 
-        return $post;
+        return $this->normalizePostMediaUrls($post);
     }
 
     public function incrementView(int $postId): array
@@ -375,23 +375,40 @@ class SocialFeedService
         });
     }
 
-    public function createCustomerPost($customer, array $payload, ?UploadedFile $imageFile = null): SocialPost
-    {
-        return $this->createActorPost($customer, 'customer', $payload, $imageFile);
+    public function createCustomerPost(
+        $customer,
+        array $payload,
+        ?UploadedFile $imageFile = null,
+        ?UploadedFile $thumbnailFile = null
+    ): SocialPost {
+        return $this->createActorPost($customer, 'customer', $payload, $imageFile, $thumbnailFile);
     }
 
-    public function createActorPost($actor, string $actorType, array $payload, ?UploadedFile $imageFile = null): SocialPost
-    {
+    public function createActorPost(
+        $actor,
+        string $actorType,
+        array $payload,
+        ?UploadedFile $imageFile = null,
+        ?UploadedFile $thumbnailFile = null
+    ): SocialPost {
         $mediaUrls = isset($payload['media_urls']) && is_array($payload['media_urls'])
             ? array_values(array_filter(array_map('strval', $payload['media_urls'])))
             : [];
         $thumbnailUrl = $payload['thumbnail_url'] ?? null;
 
+        if ($thumbnailFile) {
+            $thumbUpload = $this->files->uploadChatAttachment($thumbnailFile, 'feed_thumbnails');
+            if (!empty($thumbUpload['url'])) {
+                $thumbnailUrl = $this->resolveAccessibleMediaUrl((string)$thumbUpload['url'], $thumbUpload['path'] ?? null);
+            }
+        }
+
         if ($imageFile) {
             $upload = $this->files->uploadChatAttachment($imageFile, 'feed_media');
             if (!empty($upload['url'])) {
-                array_unshift($mediaUrls, $upload['url']);
-                $thumbnailUrl = $thumbnailUrl ?: $upload['url'];
+                $accessibleUrl = $this->resolveAccessibleMediaUrl((string)$upload['url'], $upload['path'] ?? null);
+                array_unshift($mediaUrls, $accessibleUrl);
+                $thumbnailUrl = $thumbnailUrl ?: $accessibleUrl;
             }
         }
 
@@ -590,8 +607,12 @@ class SocialFeedService
         return $query->limit(100)->get();
     }
 
-    public function createPost($staff, array $payload, ?UploadedFile $imageFile = null): SocialPost
-    {
+    public function createPost(
+        $staff,
+        array $payload,
+        ?UploadedFile $imageFile = null,
+        ?UploadedFile $thumbnailFile = null
+    ): SocialPost {
         if (!$this->branchPerms->isOwnerOrAdmin($staff)
             && !$this->branchPerms->hasPermission($staff, 'loan.feed.create')) {
             abort(403, 'You do not have permission to create feed posts.');
@@ -604,11 +625,19 @@ class SocialFeedService
             : [];
         $thumbnailUrl = $payload['thumbnail_url'] ?? null;
 
+        if ($thumbnailFile) {
+            $thumbUpload = $this->files->uploadChatAttachment($thumbnailFile, 'feed_thumbnails');
+            if (!empty($thumbUpload['url'])) {
+                $thumbnailUrl = $this->resolveAccessibleMediaUrl((string)$thumbUpload['url'], $thumbUpload['path'] ?? null);
+            }
+        }
+
         if ($imageFile) {
             $upload = $this->files->uploadChatAttachment($imageFile, 'feed_media');
             if (!empty($upload['url'])) {
-                array_unshift($mediaUrls, $upload['url']);
-                $thumbnailUrl = $thumbnailUrl ?: $upload['url'];
+                $accessibleUrl = $this->resolveAccessibleMediaUrl((string)$upload['url'], $upload['path'] ?? null);
+                array_unshift($mediaUrls, $accessibleUrl);
+                $thumbnailUrl = $thumbnailUrl ?: $accessibleUrl;
             }
         }
 
@@ -852,6 +881,48 @@ class SocialFeedService
         }
 
         return false;
+    }
+
+    protected function resolveAccessibleMediaUrl(string $rawUrl, ?string $storedPath = null): string
+    {
+        $cleanPath = ltrim(str_replace('\\', '/', trim((string)$storedPath)), '/');
+        if ($cleanPath === '') {
+            $parsed = (string)parse_url($rawUrl, PHP_URL_PATH);
+            $idx = strpos($parsed, '/storage/');
+            if ($idx !== false) {
+                $cleanPath = ltrim(substr($parsed, $idx + strlen('/storage/')), '/');
+            }
+        }
+
+        if ($cleanPath !== '' && !is_file(public_path('storage/' . $cleanPath))) {
+            return '/api/social/public/media?path=' . rawurlencode($cleanPath);
+        }
+
+        return $rawUrl;
+    }
+
+    protected function normalizePostMediaUrls(SocialPost $post): SocialPost
+    {
+        if (is_string($post->thumbnail_url) && $post->thumbnail_url !== '') {
+            $post->thumbnail_url = $this->resolveAccessibleMediaUrl($post->thumbnail_url);
+        }
+        if (is_array($post->media_urls)) {
+            $post->media_urls = array_map(
+                fn ($u) => is_string($u) && $u !== '' ? $this->resolveAccessibleMediaUrl($u) : $u,
+                $post->media_urls
+            );
+        }
+        if ($post->relationLoaded('media')) {
+            foreach ($post->media as $media) {
+                if (is_string($media->storage_key) && $media->storage_key !== '') {
+                    $media->storage_key = $this->resolveAccessibleMediaUrl($media->storage_key);
+                }
+                if (is_string($media->thumbnail_key) && $media->thumbnail_key !== '') {
+                    $media->thumbnail_key = $this->resolveAccessibleMediaUrl($media->thumbnail_key);
+                }
+            }
+        }
+        return $post;
     }
 
     protected function broadcastNewPostToFollowers(SocialPost $post): void

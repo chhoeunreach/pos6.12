@@ -7,6 +7,8 @@ use Modules\Social\Http\Middleware\AuthenticateSocialActor;
 Route::prefix('social')->name('social.')->group(function () {
     Route::get('/health', [SocialFeedController::class, 'health'])->name('health');
 
+    Route::get('/public/media', [SocialFeedController::class, 'publicMedia'])->name('public.media');
+
     Route::prefix('public')->middleware(['throttle:60,1'])->group(function () {
         Route::get('/config', [SocialFeedController::class, 'publicConfig'])->name('public.config');
         Route::get('/feed', [SocialFeedController::class, 'publicIndex'])->name('public.feed');

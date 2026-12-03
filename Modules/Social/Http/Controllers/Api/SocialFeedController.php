@@ -26,7 +26,51 @@ class SocialFeedController extends Controller
                 ], 503);
             }
             return $next($request);
-        })->except(['health', 'publicConfig']);
+        })->except(['health', 'publicConfig', 'publicMedia']);
+    }
+
+    public function publicMedia(Request $request)
+    {
+        $rawPath = str_replace('\\', '/', trim((string)$request->query('path', '')));
+        $cleanPath = ltrim($rawPath, '/');
+        if ($cleanPath === '' || str_contains($cleanPath, '..')) {
+            abort(404);
+        }
+        if (str_starts_with($cleanPath, 'storage/')) {
+            $cleanPath = substr($cleanPath, strlen('storage/'));
+        }
+
+        $disks = array_unique(array_filter([
+            config('social.media_disk'),
+            'public',
+            config('filesystems.default'),
+            'local',
+        ]));
+
+        foreach ($disks as $diskName) {
+            try {
+                $disk = \Illuminate\Support\Facades\Storage::disk($diskName);
+                if ($disk->exists($cleanPath)) {
+                    $fullPath = $disk->path($cleanPath);
+                    if (is_file($fullPath)) {
+                        return response()->file($fullPath, [
+                            'Cache-Control' => 'public, max-age=604800',
+                        ]);
+                    }
+                }
+            } catch (\Throwable $e) {
+                // Continue checking next configured disk.
+            }
+        }
+
+        $publicCandidate = public_path($cleanPath);
+        if (is_file($publicCandidate)) {
+            return response()->file($publicCandidate, [
+                'Cache-Control' => 'public, max-age=604800',
+            ]);
+        }
+
+        abort(404);
     }
 
     public function publicConfig()
@@ -246,14 +290,16 @@ class SocialFeedController extends Controller
             'language' => ['nullable', 'string', 'max:10'],
             'thumbnail_url' => ['nullable', 'string', 'max:512'],
             'media_urls' => ['nullable', 'array'],
-            'file' => ['nullable', 'file', 'max:20480'],
+            'file' => ['nullable', 'file', 'max:51200'],
+            'thumbnail' => ['nullable', 'file', 'max:5120'],
         ]);
 
         $created = $this->feed->createActorPost(
             $actor['user'],
             $actor['type'],
             $validated,
-            $request->file('file')
+            $request->file('file'),
+            $request->file('thumbnail')
         );
 
         return response()->json([
@@ -463,13 +509,15 @@ class SocialFeedController extends Controller
             'is_pinned' => ['nullable', 'boolean'],
             'send_push' => ['nullable', 'boolean'],
             'status' => ['nullable', 'in:draft,published,archived'],
-            'file' => ['nullable', 'file', 'max:20480'],
+            'file' => ['nullable', 'file', 'max:51200'],
+            'thumbnail' => ['nullable', 'file', 'max:5120'],
         ]);
 
         $created = $this->feed->createPost(
             $request->user(),
             $validated,
-            $request->file('file')
+            $request->file('file'),
+            $request->file('thumbnail')
         );
 
         return response()->json([
