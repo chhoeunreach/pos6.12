@@ -83,12 +83,17 @@
             </div>
 
             <div class="well well-sm" id="social-installment-calculator" style="background:#f8fafc;border-color:#dbeafe;margin-bottom:15px;">
-                <div style="display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;">
+                <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
                     <div>
                         <strong style="color:#1e40af;"><i class="fa fa-calculator"></i> គណនារំលស់ (Auto Caption Generator)</strong>
-                        <div class="text-muted" style="font-size:12px;">បំពេញ ឈ្មោះទំនិញ និង តម្លៃ ដើម្បីគណនា កក់មុន 12ខែ / 6ខែ / 3ខែ ស្វ័យប្រវត្តិ។</div>
+                        <span class="text-muted" style="font-size:12px;margin-left:6px;">បំពេញ ឈ្មោះទំនិញ និង តម្លៃ ដើម្បីបង្កើត Caption រំលស់</span>
                     </div>
-                    <div style="margin-left:auto;display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;">
+                    <button type="button" id="btn-toggle-installment-calc" class="btn btn-xs btn-primary">
+                        <i class="fa fa-chevron-down"></i> ពន្លា
+                    </button>
+                </div>
+                <div id="social-installment-calculator-body" style="display:none;margin-top:12px;padding-top:10px;border-top:1px solid #dbeafe;">
+                    <div style="display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;">
                         <div>
                             <label style="font-size:11px;margin-bottom:2px;display:block;">កក់មុន (%)</label>
                             <input type="number" id="calc-deposit-percent" name="calc_deposit_percent" value="30" min="0" max="95" step="1" class="form-control input-sm" style="width:76px;">
@@ -107,18 +112,18 @@
                             <i class="fa fa-copy"></i> Copy Caption
                         </button>
                     </div>
+                    <div style="margin-top:8px;display:flex;flex-wrap:wrap;align-items:center;gap:12px;">
+                        <label style="margin:0;font-weight:500;font-size:12px;cursor:pointer;">
+                            <input type="checkbox" id="calc-auto-sync" checked> គណនា &amp; បំពេញ Caption ស្វ័យប្រវត្តិពេលវាយតម្លៃ
+                        </label>
+                        <span class="text-muted" style="font-size:11px;">កក់មុនរហ័ស៖</span>
+                        <button type="button" class="btn btn-xs btn-default calc-deposit-preset" data-pct="20">20%</button>
+                        <button type="button" class="btn btn-xs btn-default calc-deposit-preset" data-pct="30">30%</button>
+                        <button type="button" class="btn btn-xs btn-default calc-deposit-preset" data-pct="50">50%</button>
+                        <button type="button" id="btn-switch-installment-type" class="btn btn-xs btn-primary">ប្រើទម្រង់ «លក់រំលស់»</button>
+                    </div>
+                    <pre id="social-calc-caption-preview" style="margin:10px 0 0;padding:10px 12px;background:#fff;border:1px dashed #cbd5e1;border-radius:6px;white-space:pre-wrap;font:inherit;display:none;"></pre>
                 </div>
-                <div style="margin-top:8px;display:flex;flex-wrap:wrap;align-items:center;gap:12px;">
-                    <label style="margin:0;font-weight:500;font-size:12px;cursor:pointer;">
-                        <input type="checkbox" id="calc-auto-sync" checked> គណនា &amp; បំពេញ Caption ស្វ័យប្រវត្តិពេលវាយតម្លៃ
-                    </label>
-                    <span class="text-muted" style="font-size:11px;">កក់មុនរហ័ស៖</span>
-                    <button type="button" class="btn btn-xs btn-default calc-deposit-preset" data-pct="20">20%</button>
-                    <button type="button" class="btn btn-xs btn-default calc-deposit-preset" data-pct="30">30%</button>
-                    <button type="button" class="btn btn-xs btn-default calc-deposit-preset" data-pct="50">50%</button>
-                    <button type="button" id="btn-switch-installment-type" class="btn btn-xs btn-primary">ប្រើទម្រង់ «លក់រំលស់»</button>
-                </div>
-                <pre id="social-calc-caption-preview" style="margin:10px 0 0;padding:10px 12px;background:#fff;border:1px dashed #cbd5e1;border-radius:6px;white-space:pre-wrap;font:inherit;display:none;"></pre>
             </div>
             <fieldset id="social-installment-fields" class="row" hidden disabled>
                 <div class="col-md-3 form-group">
@@ -287,6 +292,18 @@
         const btnApplyCaption = document.getElementById('btn-apply-caption');
         const btnCopyCaption = document.getElementById('btn-copy-caption');
         const btnSwitchType = document.getElementById('btn-switch-installment-type');
+        const btnToggleCalc = document.getElementById('btn-toggle-installment-calc');
+        const calcBody = document.getElementById('social-installment-calculator-body');
+
+        if (btnToggleCalc && calcBody) {
+            btnToggleCalc.addEventListener('click', () => {
+                const open = calcBody.style.display !== 'none';
+                calcBody.style.display = open ? 'none' : 'block';
+                btnToggleCalc.innerHTML = open
+                    ? '<i class="fa fa-chevron-down"></i> ពន្លា'
+                    : '<i class="fa fa-chevron-up"></i> លាក់';
+            });
+        }
 
         try {
             const savedPct = localStorage.getItem('social_calc_deposit_pct');
