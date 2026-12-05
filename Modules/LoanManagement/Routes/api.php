@@ -4,6 +4,7 @@ use Illuminate\Support\Facades\Route;
 use Modules\LoanManagement\Http\Controllers\Api\AuthProfileController;
 use Modules\LoanManagement\Http\Controllers\Api\CustomerLocationRequestController;
 use Modules\LoanManagement\Http\Controllers\Api\CustomerPaymentController;
+use Modules\LoanManagement\Http\Controllers\Api\DeviceSessionController;
 use Modules\LoanManagement\Http\Controllers\Api\FeedController;
 use Modules\LoanManagement\Http\Controllers\Api\NotificationController;
 use Modules\LoanManagement\Http\Controllers\Api\StaffLocationRequestController;
@@ -34,9 +35,11 @@ Route::prefix('loan-management')->group(function () {
         Route::post('/customer/login', [CustomerAppAuthController::class, 'login']);
         Route::post('/customer/register', [CustomerAppAuthController::class, 'register']);
     });
+    Route::get('/device-login/status', [DeviceSessionController::class, 'loginStatus'])->middleware('throttle:60,1');
 
     Route::middleware('auth:api')->group(function () {
         Route::post('/logout', [AuthController::class, 'logout']);
+        Route::post('/device-sessions/ping', [DeviceSessionController::class, 'ping']);
         Route::get('/profile', [AuthController::class, 'profile']);
         Route::post('/change-password', [AuthController::class, 'changePassword']);
         Route::get('/mobile/dashboard', [StaffMobileController::class, 'dashboard'])->middleware('loan.permission:loan_management.dashboard.view|loan_management.view');
@@ -72,6 +75,7 @@ Route::prefix('loan-management')->group(function () {
 
     Route::prefix('customer')->middleware('auth:customer_loan_api')->group(function () {
         Route::post('/logout', [CustomerAppAuthController::class, 'logout']);
+        Route::post('/device-sessions/ping', [DeviceSessionController::class, 'ping']);
         Route::get('/profile', [CustomerAppProfileController::class, 'profile']);
         Route::post('/change-password', [CustomerAppAuthController::class, 'changePassword']);
         Route::get('/dashboard', [CustomerAppDashboardController::class, 'dashboard']);

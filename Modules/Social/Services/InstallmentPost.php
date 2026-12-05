@@ -20,6 +20,46 @@ class InstallmentPost
         ];
     }
 
+    /**
+     * Calculate down payment and 12/6/3 monthly installment amounts from price.
+     *
+     * @return array{price: float, down_payment: float, monthly_12: float, monthly_6: float, monthly_3: float}
+     */
+    public static function calculate(
+        float $price,
+        float $depositPercent = 30.0,
+        float $monthlyRatePercent = 1.5,
+        bool $roundWhole = true
+    ): array {
+        $safePrice = max(0.0, $price);
+        $safeDepositPct = max(0.0, min(95.0, $depositPercent));
+        $safeRatePct = max(0.0, min(50.0, $monthlyRatePercent));
+
+        $rawDeposit = $safePrice * ($safeDepositPct / 100.0);
+        $deposit = $roundWhole ? round($rawDeposit) : round($rawDeposit, 2);
+        if ($deposit > $safePrice) {
+            $deposit = $roundWhole ? floor($safePrice) : round($safePrice, 2);
+        }
+
+        $financed = max(0.0, $safePrice - $deposit);
+        $calcTerm = static function (int $months) use ($financed, $safeRatePct, $roundWhole): float {
+            if ($financed <= 0) {
+                return 0.0;
+            }
+            $raw = ($financed / $months) + ($financed * ($safeRatePct / 100.0));
+
+            return $roundWhole ? ceil($raw) : round($raw, 2);
+        };
+
+        return [
+            'price' => $roundWhole ? round($safePrice, 2) : round($safePrice, 2),
+            'down_payment' => $deposit,
+            'monthly_12' => $calcTerm(12),
+            'monthly_6' => $calcTerm(6),
+            'monthly_3' => $calcTerm(3),
+        ];
+    }
+
     public static function content(array $payload): string
     {
         $price = self::formatAmount($payload['price']);

@@ -19,6 +19,7 @@ use Modules\LoanManagement\Http\Controllers\LoanPaymentController;
 use Modules\LoanManagement\Http\Controllers\LoanProductController;
 use Modules\LoanManagement\Http\Controllers\LoanRoleController;
 use Modules\LoanManagement\Http\Controllers\LoanUserController;
+use Modules\LoanManagement\Http\Controllers\MobileControlController;
 use Modules\LoanManagement\Http\Controllers\PublicAppController;
 use Modules\LoanManagement\Http\Controllers\SettingsController;
 use Modules\LoanManagement\Http\Controllers\SystemHealthController;
@@ -283,6 +284,14 @@ Route::middleware(['web', 'auth', 'SetSessionData', 'language', 'timezone', 'Adm
             Route::get('/system-status', [SystemHealthController::class, 'status'])->name('loan-management.system.status');
             Route::get('/system-status/data', [SystemHealthController::class, 'data'])->name('loan-management.system.status.data');
             Route::get('/system-check', [SystemHealthController::class, 'status'])->name('loan-management.system.check');
+
+            Route::get('/mobile-control', [MobileControlController::class, 'index'])->name('loan-management.mobile-control.index');
+            Route::post('/mobile-control/version', [MobileControlController::class, 'updateVersionSettings'])->name('loan-management.mobile-control.version.update');
+            Route::post('/mobile-control/alert', [MobileControlController::class, 'sendAlert'])->name('loan-management.mobile-control.alert.send');
+            Route::post('/mobile-control/chat', [MobileControlController::class, 'sendLiveChat'])->name('loan-management.mobile-control.chat.send');
+            Route::post('/mobile-control/devices/{session}/approve', [MobileControlController::class, 'approveDevice'])->whereNumber('session')->name('loan-management.mobile-control.device.approve');
+            Route::post('/mobile-control/devices/{session}/reject', [MobileControlController::class, 'rejectDevice'])->whereNumber('session')->name('loan-management.mobile-control.device.reject');
+            Route::post('/mobile-control/devices/{session}/terminate', [MobileControlController::class, 'terminateDevice'])->whereNumber('session')->name('loan-management.mobile-control.device.terminate');
         });
 
         Route::get('/activity-logs', [LoanActivityLogController::class, 'index'])->middleware('loan.permission:loan_management.setting|loan_management.view')->name('loan-management.activity-logs.index');

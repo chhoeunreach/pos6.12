@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Modules\LoanManagement\Entities\LoanCustomer;
+use Modules\LoanManagement\Services\BusinessSettingsService;
 use Modules\Social\Entities\SocialComment;
 use Modules\Social\Entities\SocialCustomerAutoApproval;
 use Modules\Social\Entities\SocialPost;
@@ -63,13 +64,33 @@ class SocialAdminController extends Controller
         ];
 
         $canManageAutoApproval = $this->canAccessPanel('social.settings');
+        $loanSettings = BusinessSettingsService::get();
+        $defaultInterestRate = (float) ($loanSettings['default_interest_rate'] ?? 1.5);
 
-        return view('social::admin.posts', compact('settings', 'posts', 'stats', 'canManageAutoApproval'));
+        return view('social::admin.posts', compact('settings', 'posts', 'stats', 'canManageAutoApproval', 'defaultInterestRate'));
     }
 
     public function storePost(Request $request)
     {
         $this->authorizePanel('social.create');
+
+        if (
+            $request->input('post_type') === InstallmentPost::TYPE
+            && $request->filled('price')
+            && (!$request->filled('monthly_12') || !$request->filled('monthly_6') || !$request->filled('monthly_3') || !$request->filled('down_payment'))
+        ) {
+            $calculated = InstallmentPost::calculate(
+                (float) $request->input('price'),
+                (float) $request->input('calc_deposit_percent', 30),
+                (float) $request->input('calc_monthly_rate', 1.5)
+            );
+            $request->merge([
+                'down_payment' => $request->input('down_payment') !== null && $request->input('down_payment') !== '' ? $request->input('down_payment') : (string) $calculated['down_payment'],
+                'monthly_12' => $request->input('monthly_12') ?: (string) $calculated['monthly_12'],
+                'monthly_6' => $request->input('monthly_6') ?: (string) $calculated['monthly_6'],
+                'monthly_3' => $request->input('monthly_3') ?: (string) $calculated['monthly_3'],
+            ]);
+        }
 
         $installmentRules = $request->input('post_type') === InstallmentPost::TYPE
             ? InstallmentPost::rules()
@@ -81,6 +102,10 @@ class SocialAdminController extends Controller
             'price' => ['nullable', 'numeric', 'min:0'],
             'currency' => ['nullable', 'string', 'max:10'],
             'estimated_monthly_payment' => ['nullable', 'numeric', 'min:0'],
+            'down_payment' => ['nullable', 'numeric', 'min:0'],
+            'monthly_12' => ['nullable', 'numeric', 'min:0'],
+            'monthly_6' => ['nullable', 'numeric', 'min:0'],
+            'monthly_3' => ['nullable', 'numeric', 'min:0'],
             'cta_type' => ['nullable', 'in:chat,call,telegram,none'],
             'cta_phone' => ['nullable', 'string', 'max:40'],
             'thumbnail_url' => ['nullable', 'string', 'max:512'],
@@ -88,6 +113,16 @@ class SocialAdminController extends Controller
             'is_pinned' => ['nullable', 'boolean'],
             'file' => ['nullable', 'file', 'max:20480'],
         ]);
+
+        if (($validated['post_type'] ?? '') !== InstallmentPost::TYPE && !empty($validated['price'])) {
+            $plans = InstallmentPost::plans($validated);
+            if (!empty($plans)) {
+                $validated['installment_plans'] = $plans;
+                if (empty($validated['estimated_monthly_payment'])) {
+                    $validated['estimated_monthly_payment'] = InstallmentPost::lowestMonthly($validated);
+                }
+            }
+        }
 
         if (!empty($validated['thumbnail_url'])) {
             $validated['media_urls'] = [$validated['thumbnail_url']];

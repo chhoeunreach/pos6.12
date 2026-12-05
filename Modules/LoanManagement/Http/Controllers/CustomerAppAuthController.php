@@ -11,6 +11,7 @@ use Illuminate\Support\Str;
 use Modules\LoanManagement\Entities\LoanCustomer;
 use Modules\LoanManagement\Http\Requests\CustomerChangePasswordRequest;
 use Modules\LoanManagement\Http\Requests\CustomerLoginRequest;
+use Modules\LoanManagement\Services\MobileDeviceSessionService;
 
 class CustomerAppAuthController extends Controller
 {
@@ -77,13 +78,13 @@ class CustomerAppAuthController extends Controller
 
         $customer = DB::connection('mysql_loan')->transaction(fn () => LoanCustomer::create($attrs));
 
-        $tokenResult = $customer->createToken($request->input('device_name', 'customer-app'));
-        $token = $tokenResult->accessToken ?? ($tokenResult->plainTextToken ?? null);
+        $sessions = app(MobileDeviceSessionService::class);
+        $loginPayload = $sessions->handleLogin($customer, 'customer', $request, $this->formatCustomerUser($customer));
+        if (! empty($loginPayload['requires_approval'])) {
+            return $this->ok($loginPayload['message'] ?? 'Pending approval', $loginPayload, 202);
+        }
 
-        return $this->ok('Registration success', [
-            'token' => $token,
-            'user' => $this->formatCustomerUser($customer),
-        ], 201);
+        return $this->ok('Registration success', $loginPayload, 201);
     }
 
     public function login(CustomerLoginRequest $request)
@@ -109,12 +110,13 @@ class CustomerAppAuthController extends Controller
         $customer->last_login_at = now();
         $customer->save();
 
-        $tokenResult = $customer->createToken($request->input('device_name', 'customer-app'));
-        $token = $tokenResult->accessToken ?? ($tokenResult->plainTextToken ?? null);
-        return $this->ok('Login success', [
-            'token' => $token,
-            'user' => $this->formatCustomerUser($customer),
-        ]);
+        $sessions = app(MobileDeviceSessionService::class);
+        $loginPayload = $sessions->handleLogin($customer, 'customer', $request, $this->formatCustomerUser($customer));
+        if (! empty($loginPayload['requires_approval'])) {
+            return $this->ok($loginPayload['message'] ?? 'Pending approval', $loginPayload, 202);
+        }
+
+        return $this->ok('Login success', $loginPayload);
     }
 
     protected function normalizePhone(string $raw): string
@@ -129,24 +131,12 @@ class CustomerAppAuthController extends Controller
 
     protected function formatCustomerUser(LoanCustomer $customer): array
     {
-        return [
-            'id' => (int) $customer->id,
-            'customer_code' => (string) ($customer->customer_code ?? ''),
-            'name' => (string) ($customer->name ?? ''),
-            'khmer_name' => (string) ($customer->khmer_name ?? ''),
-            'phone' => (string) ($customer->phone ?? ''),
-            'login_phone' => (string) ($customer->login_phone ?? ''),
-            'username' => (string) ($customer->username ?? ''),
-            'email' => (string) ($customer->email ?? ''),
-            'customer_type' => (string) ($customer->customer_type ?? ''),
-            'status' => (string) ($customer->status ?? 'active'),
-            'can_login' => (bool) ($customer->can_login ?? true),
-            'customer_photo_url' => $customer->customer_photo_url,
-        ];
+        return app(MobileDeviceSessionService::class)->formatCustomerUser($customer);
     }
 
-    public function logout()
+    public function logout(Request $request)
     {
+        app(MobileDeviceSessionService::class)->revokeByRequest($request);
         $user = auth('customer_loan_api')->user();
         if ($user && method_exists($user, 'token') && $user->token()) {
             $user->token()->revoke();

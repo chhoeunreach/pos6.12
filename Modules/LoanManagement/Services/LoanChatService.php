@@ -9,6 +9,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Modules\LoanManagement\Entities\LoanCustomer;
 use Modules\LoanManagement\Entities\LoanChatMessage;
@@ -1028,7 +1029,9 @@ class LoanChatService
     protected function notifyParticipants(LoanChatMessage $message): void
     {
         $thread = $message->thread;
-        if (! $thread) return;
+        if (! $thread) {
+            return;
+        }
 
         if (DB::connection('mysql_loan')->getSchemaBuilder()->hasTable('loan_telegram_notifications')) {
             DB::connection('mysql_loan')->table('loan_telegram_notifications')->insert([
@@ -1040,6 +1043,63 @@ class LoanChatService
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
+        }
+
+        try {
+            $notifications = app(LoanNotificationService::class);
+            $meta = is_array($message->metadata) ? $message->metadata : [];
+            $preview = trim((string) ($message->message ?? ''));
+            if ($preview === '') {
+                $preview = match ($message->message_type) {
+                    'image' => 'Sent a photo',
+                    'voice' => 'Sent a voice message',
+                    'file' => 'Sent an attachment',
+                    'location' => 'Shared a location',
+                    default => 'New chat message',
+                };
+            }
+            $preview = Str::limit($preview, 140);
+            $senderName = trim((string) ($message->sender_name_snapshot ?: 'Support'));
+            $isCustomerSender = $message->sender_type === 'customer';
+            $withAlert = array_key_exists('with_alert', $meta)
+                ? (bool) $meta['with_alert']
+                : ! $isCustomerSender;
+
+            $payload = [
+                'thread_id' => (int) $thread->id,
+                'message_id' => (int) $message->id,
+                'sender_type' => $message->sender_type,
+                'sender_name' => $senderName,
+                'is_alert' => $withAlert,
+                'severity' => 'info',
+            ];
+
+            if (! $isCustomerSender && ! empty($thread->customer_id)) {
+                $notifications->notifyUser(
+                    'customer',
+                    (int) $thread->customer_id,
+                    'chat',
+                    $senderName !== '' ? $senderName : 'New Support Message',
+                    $preview,
+                    $payload,
+                    $thread->business_id ? (int) $thread->business_id : null
+                );
+            } elseif ($isCustomerSender) {
+                $staffId = (int) ($thread->assigned_staff_id ?? $thread->staff_id ?? 0);
+                if ($staffId > 0) {
+                    $notifications->notifyUser(
+                        'staff',
+                        $staffId,
+                        'chat',
+                        ($senderName !== '' ? $senderName : 'Customer').' sent a message',
+                        $preview,
+                        $payload,
+                        $thread->business_id ? (int) $thread->business_id : null
+                    );
+                }
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Chat push notification dispatch skipped: '.$e->getMessage());
         }
     }
 

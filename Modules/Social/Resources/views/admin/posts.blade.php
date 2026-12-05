@@ -58,8 +58,8 @@
             @csrf
             <div class="row">
                 <div class="col-md-5 form-group">
-                    <label>Title *</label>
-                    <input type="text" name="title" value="{{ old('title') }}" class="form-control" required placeholder="e.g. iPhone 16 Pro Max — Installment Promotion">
+                    <label>ឈ្មោះទំនិញ / Title *</label>
+                    <input type="text" name="title" value="{{ old('title') }}" class="form-control" required placeholder="e.g. iPhone 16 Pro Max — បង់រំលស់">
                 </div>
                 <div class="col-md-3 form-group">
                     <label>Post Type</label>
@@ -73,13 +73,52 @@
                     </select>
                 </div>
                 <div class="col-md-2 form-group">
-                    <label>Price</label>
-                    <input type="number" step="0.01" name="price" min="0" value="{{ old('price') }}" class="form-control" placeholder="1199">
+                    <label>តម្លៃ / Price ($)</label>
+                    <input type="number" step="0.01" name="price" min="0" value="{{ old('price') }}" class="form-control" placeholder="2700">
                 </div>
                 <div class="col-md-2 form-group" data-standard-post>
                     <label>Monthly Est.</label>
-                    <input type="number" step="0.01" name="estimated_monthly_payment" value="{{ old('estimated_monthly_payment') }}" class="form-control" placeholder="58">
+                    <input type="number" step="0.01" name="estimated_monthly_payment" value="{{ old('estimated_monthly_payment') }}" class="form-control" placeholder="162">
                 </div>
+            </div>
+
+            <div class="well well-sm" id="social-installment-calculator" style="background:#f8fafc;border-color:#dbeafe;margin-bottom:15px;">
+                <div style="display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;">
+                    <div>
+                        <strong style="color:#1e40af;"><i class="fa fa-calculator"></i> គណនារំលស់ (Auto Caption Generator)</strong>
+                        <div class="text-muted" style="font-size:12px;">បំពេញ ឈ្មោះទំនិញ និង តម្លៃ ដើម្បីគណនា កក់មុន 12ខែ / 6ខែ / 3ខែ ស្វ័យប្រវត្តិ។</div>
+                    </div>
+                    <div style="margin-left:auto;display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;">
+                        <div>
+                            <label style="font-size:11px;margin-bottom:2px;display:block;">កក់មុន (%)</label>
+                            <input type="number" id="calc-deposit-percent" name="calc_deposit_percent" value="30" min="0" max="95" step="1" class="form-control input-sm" style="width:76px;">
+                        </div>
+                        <div>
+                            <label style="font-size:11px;margin-bottom:2px;display:block;">ការប្រាក់/ខែ (%)</label>
+                            <input type="number" id="calc-monthly-rate" name="calc_monthly_rate" value="{{ $defaultInterestRate ?? 1.5 }}" min="0" max="50" step="0.1" class="form-control input-sm" style="width:82px;">
+                        </div>
+                        <button type="button" id="btn-calc-installment" class="btn btn-sm btn-info">
+                            <i class="fa fa-calculator"></i> គណនារំលស់
+                        </button>
+                        <button type="button" id="btn-apply-caption" class="btn btn-sm btn-success">
+                            <i class="fa fa-file-text-o"></i> ដាក់ចូល Caption
+                        </button>
+                        <button type="button" id="btn-copy-caption" class="btn btn-sm btn-default">
+                            <i class="fa fa-copy"></i> Copy Caption
+                        </button>
+                    </div>
+                </div>
+                <div style="margin-top:8px;display:flex;flex-wrap:wrap;align-items:center;gap:12px;">
+                    <label style="margin:0;font-weight:500;font-size:12px;cursor:pointer;">
+                        <input type="checkbox" id="calc-auto-sync" checked> គណនា &amp; បំពេញ Caption ស្វ័យប្រវត្តិពេលវាយតម្លៃ
+                    </label>
+                    <span class="text-muted" style="font-size:11px;">កក់មុនរហ័ស៖</span>
+                    <button type="button" class="btn btn-xs btn-default calc-deposit-preset" data-pct="20">20%</button>
+                    <button type="button" class="btn btn-xs btn-default calc-deposit-preset" data-pct="30">30%</button>
+                    <button type="button" class="btn btn-xs btn-default calc-deposit-preset" data-pct="50">50%</button>
+                    <button type="button" id="btn-switch-installment-type" class="btn btn-xs btn-primary">ប្រើទម្រង់ «លក់រំលស់»</button>
+                </div>
+                <pre id="social-calc-caption-preview" style="margin:10px 0 0;padding:10px 12px;background:#fff;border:1px dashed #cbd5e1;border-radius:6px;white-space:pre-wrap;font:inherit;display:none;"></pre>
             </div>
             <fieldset id="social-installment-fields" class="row" hidden disabled>
                 <div class="col-md-3 form-group">
@@ -101,8 +140,8 @@
             </fieldset>
             <div class="row">
                 <div class="col-md-6 form-group" data-standard-post>
-                    <label>Content</label>
-                    <textarea name="content" rows="2" class="form-control" placeholder="Post details, installment terms, shop contact...">{{ old('content') }}</textarea>
+                    <label>Content / Caption</label>
+                    <textarea name="content" rows="5" class="form-control" placeholder="Post details, installment terms, shop contact...">{{ old('content') }}</textarea>
                 </div>
                 <div class="col-md-3 form-group">
                     <label>Image / Video File</label>
@@ -235,11 +274,29 @@
         const type = document.getElementById('social-post-type');
         const installments = document.getElementById('social-installment-fields');
         const preview = document.getElementById('social-installment-preview');
+        const calcPreview = document.getElementById('social-calc-caption-preview');
+        const titleInput = form.elements.namedItem('title');
         const price = form.elements.namedItem('price');
         const down = form.elements.namedItem('down_payment');
+        const contentInput = form.elements.namedItem('content');
+        const estMonthlyInput = form.elements.namedItem('estimated_monthly_payment');
+        const depositPctInput = document.getElementById('calc-deposit-percent');
+        const monthlyRateInput = document.getElementById('calc-monthly-rate');
+        const autoSyncCheckbox = document.getElementById('calc-auto-sync');
+        const btnCalc = document.getElementById('btn-calc-installment');
+        const btnApplyCaption = document.getElementById('btn-apply-caption');
+        const btnCopyCaption = document.getElementById('btn-copy-caption');
+        const btnSwitchType = document.getElementById('btn-switch-installment-type');
+
+        try {
+            const savedPct = localStorage.getItem('social_calc_deposit_pct');
+            const savedRate = localStorage.getItem('social_calc_monthly_rate');
+            if (savedPct !== null && savedPct !== '') depositPctInput.value = savedPct;
+            if (savedRate !== null && savedRate !== '') monthlyRateInput.value = savedRate;
+        } catch (_) {}
 
         function cents(value) {
-            const match = /^(\d{1,14})(?:\.(\d{1,2}))?$/.exec(value);
+            const match = /^(\d{1,14})(?:\.(\d{1,2}))?$/.exec(String(value || '').trim());
             return match ? BigInt(match[1] + (match[2] || '').padEnd(2, '0')) : null;
         }
 
@@ -247,6 +304,78 @@
             if (value === null) return '—';
             const fraction = value % 100n;
             return value / 100n + (fraction === 0n ? '' : '.' + String(fraction).padStart(2, '0'));
+        }
+
+        function buildCaptionLines(includeTitle) {
+            const deposit = cents(down.value);
+            const cashPrice = cents(price.value);
+            const titleText = (titleInput.value || '').trim();
+            const lines = [];
+            if (includeTitle && titleText) {
+                lines.push(titleText);
+            }
+            if (cashPrice !== null && cashPrice > 0n) {
+                lines.push('តម្លៃ ' + amount(cashPrice) + '$');
+                lines.push('');
+            }
+            lines.push('កក់មុន ' + amount(deposit) + ' $');
+
+            const labels = {
+                12: '12ខែ បង់ ១ខែ/ ',
+                6: '6ខែ បង់ ១ខែ / ',
+                3: '3ខែ បង់ 1ខែ / ',
+            };
+            for (const months of [12, 6, 3]) {
+                const monthly = cents(form.elements.namedItem('monthly_' + months).value);
+                lines.push(labels[months] + amount(monthly) + '$');
+            }
+            return lines.join('\n');
+        }
+
+        function calculateInstallments(forceApplyContent) {
+            const rawPrice = parseFloat(price.value);
+            if (!Number.isFinite(rawPrice) || rawPrice <= 0) {
+                calcPreview.style.display = 'none';
+                calcPreview.textContent = '';
+                return false;
+            }
+
+            const depositPct = Math.max(0, Math.min(95, parseFloat(depositPctInput.value) || 0));
+            const monthlyRate = Math.max(0, Math.min(50, parseFloat(monthlyRateInput.value) || 0));
+
+            try {
+                localStorage.setItem('social_calc_deposit_pct', String(depositPct));
+                localStorage.setItem('social_calc_monthly_rate', String(monthlyRate));
+            } catch (_) {}
+
+            let deposit = Math.round(rawPrice * (depositPct / 100));
+            if (deposit > rawPrice) deposit = Math.floor(rawPrice);
+            const financed = Math.max(0, rawPrice - deposit);
+
+            down.value = String(deposit);
+            for (const months of [12, 6, 3]) {
+                const monthlyVal = financed <= 0
+                    ? 0
+                    : Math.ceil((financed / months) + (financed * (monthlyRate / 100)));
+                form.elements.namedItem('monthly_' + months).value = String(monthlyVal);
+            }
+
+            if (estMonthlyInput && !estMonthlyInput.disabled) {
+                estMonthlyInput.value = form.elements.namedItem('monthly_12').value;
+            }
+
+            const captionWithTitle = buildCaptionLines(true);
+            calcPreview.textContent = captionWithTitle;
+            calcPreview.style.display = 'block';
+
+            const canAutoOverwrite = contentInput.value.trim() === '' || contentInput.dataset.autoFilled === '1';
+            if (!contentInput.disabled && (forceApplyContent || canAutoOverwrite)) {
+                contentInput.value = buildCaptionLines(false);
+                contentInput.dataset.autoFilled = '1';
+            }
+
+            updatePreview();
+            return true;
         }
 
         function updatePreview() {
@@ -257,12 +386,6 @@
                     ? 'ប្រាក់កក់មុនត្រូវតិចជាង ឬស្មើតម្លៃទំនិញ។'
                     : ''
             );
-            const lines = [
-                form.elements.namedItem('title').value.trim(),
-                'តម្លៃ ' + amount(cashPrice) + '$',
-                '',
-                'កក់មុន ' + amount(deposit) + ' $',
-            ];
 
             const labels = {
                 12: '12ខែ បង់ ១ខែ/ ',
@@ -271,14 +394,18 @@
             };
             for (const months of [12, 6, 3]) {
                 const monthly = cents(form.elements.namedItem('monthly_' + months).value);
-                lines.push(labels[months] + amount(monthly) + '$');
                 const total = installments.querySelector('[data-installment-total="' + months + '"]');
                 total.textContent = deposit === null || monthly === null
                     ? ''
                     : 'សរុបរួមកក់ ' + amount(deposit + monthly * BigInt(months)) + '$';
             }
 
-            preview.textContent = lines.join('\n');
+            const fullText = buildCaptionLines(true);
+            preview.textContent = fullText;
+            if (cents(price.value) && cents(down.value) !== null) {
+                calcPreview.textContent = fullText;
+                calcPreview.style.display = 'block';
+            }
         }
 
         function updateType() {
@@ -290,11 +417,68 @@
                 group.hidden = isInstallment;
                 group.querySelector('input, textarea').disabled = isInstallment;
             }
-            if (isInstallment) updatePreview();
+            if (isInstallment) {
+                if (price.value && !form.elements.namedItem('monthly_12').value) {
+                    calculateInstallments(false);
+                } else {
+                    updatePreview();
+                }
+            }
         }
 
+        if (contentInput) {
+            contentInput.addEventListener('input', () => {
+                delete contentInput.dataset.autoFilled;
+            });
+        }
+
+        btnCalc.addEventListener('click', () => calculateInstallments(false));
+        btnApplyCaption.addEventListener('click', () => {
+            if (!calculateInstallments(true) && contentInput) {
+                alert('សូមបញ្ចូល តម្លៃ (Price) ជាមុនសិន។');
+                price.focus();
+            }
+        });
+        btnSwitchType.addEventListener('click', () => {
+            type.value = 'installment';
+            updateType();
+            calculateInstallments(false);
+        });
+        btnCopyCaption.addEventListener('click', async () => {
+            if (!calcPreview.textContent.trim()) calculateInstallments(false);
+            const text = calcPreview.textContent.trim();
+            if (!text) return;
+            try {
+                await navigator.clipboard.writeText(text);
+                const oldHtml = btnCopyCaption.innerHTML;
+                btnCopyCaption.innerHTML = '<i class="fa fa-check"></i> Copied!';
+                setTimeout(() => { btnCopyCaption.innerHTML = oldHtml; }, 1600);
+            } catch (_) {}
+        });
+
+        for (const btn of document.querySelectorAll('.calc-deposit-preset')) {
+            btn.addEventListener('click', () => {
+                depositPctInput.value = btn.dataset.pct;
+                calculateInstallments(false);
+            });
+        }
+
+        const triggerAutoCalc = () => {
+            if (autoSyncCheckbox.checked) {
+                calculateInstallments(false);
+            } else {
+                updatePreview();
+            }
+        };
+        titleInput.addEventListener('input', () => {
+            if (cents(price.value) && cents(down.value) !== null) updatePreview();
+        });
+        price.addEventListener('input', triggerAutoCalc);
+        depositPctInput.addEventListener('input', triggerAutoCalc);
+        monthlyRateInput.addEventListener('input', triggerAutoCalc);
+
         type.addEventListener('change', updateType);
-        form.addEventListener('input', () => {
+        installments.addEventListener('input', () => {
             if (!installments.disabled) updatePreview();
         });
         updateType();
