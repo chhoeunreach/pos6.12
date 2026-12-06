@@ -13,6 +13,7 @@ return [
         ]],
         ['key' => 'installments', 'label' => 'Installments', 'km' => 'កម្ចីរំលស់', 'items' => [
             ['label' => 'All Installments', 'km' => 'បញ្ជីកម្ចីទាំងអស់', 'icon' => 'fa fa-file-text-o', 'route' => 'loan-management.loans', 'active_routes' => ['loan-management.loans', 'loan-management.loans.index', 'loan-management.loans.view', 'loan-management.loans.edit'], 'can' => 'loan_management.loans.view|loan_management.view'],
+            ['label' => 'Staff Installment', 'km' => 'ស្នើសុំបង់រំលស់បុគ្គលិក', 'icon' => 'fa fa-id-badge', 'route' => 'loan-management.staff-requests.index', 'active_routes' => ['loan-management.staff-requests.*'], 'can' => $loans],
             ['label' => 'Quotations & Proposals', 'km' => 'សម្រង់តម្លៃ', 'icon' => 'fa fa-file-o', 'route' => 'loan-management.quotations.index', 'active_routes' => ['loan-management.quotations.*'], 'can' => $loans],
             ['label' => 'Repayment Schedule', 'km' => 'កាលវិភាគបង់ប្រាក់', 'icon' => 'fa fa-calendar', 'route' => 'loan-management.schedules.index', 'active_routes' => ['loan-management.schedules.*'], 'can' => 'loan_management.schedules.view|loan_management.view'],
             ['label' => 'Products', 'km' => 'ទំនិញ', 'icon' => 'fa fa-cubes', 'route' => 'loan-management.products.index', 'active_routes' => ['loan-management.products.*'], 'can' => 'loan_management.products.view|loan_management.view'],

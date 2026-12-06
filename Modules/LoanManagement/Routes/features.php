@@ -1,6 +1,7 @@
 <?php
 use Illuminate\Support\Facades\Route;
 use Modules\LoanManagement\Http\Controllers\LoanQuotationController;
+use Modules\LoanManagement\Http\Controllers\StaffPurchaseRequestController;
 use Modules\LoanManagement\Http\Controllers\LoanInstallmentListController;
 use Modules\LoanManagement\Http\Controllers\LoanPaymentController;
 use Modules\LoanManagement\Http\Controllers\DashboardController;
@@ -34,3 +35,46 @@ Route::get('/guarantors', [DashboardController::class, 'guarantorsIndex'])->midd
 Route::get('/reports/portfolio-at-risk', [DashboardController::class, 'portfolioAtRiskReport'])->middleware('loan.permission:loan_management.reports.view|loan_management.view')->name('loan-management.reports.portfolio-at-risk');
 Route::get('/reports/par', [DashboardController::class, 'portfolioAtRiskReport'])->middleware('loan.permission:loan_management.reports.view|loan_management.view')->name('loan-management.reports.par');
 Route::get('/reports/cbc-export', [DashboardController::class, 'cbcExport'])->middleware('loan.permission:loan_management.reports.view|loan_management.view')->name('loan-management.reports.cbc-export');
+
+Route::prefix('staff-requests')->group(function () {
+    Route::get('/', [StaffPurchaseRequestController::class, 'index'])
+        ->middleware('loan.permission:loan_management.loans.view|loan_management.view')
+        ->name('loan-management.staff-requests.index');
+    Route::get('/create', [StaffPurchaseRequestController::class, 'create'])
+        ->middleware('loan.permission:loan_management.loans.create|loan_management.create')
+        ->name('loan-management.staff-requests.create');
+    Route::post('/', [StaffPurchaseRequestController::class, 'store'])
+        ->middleware('loan.permission:loan_management.loans.create|loan_management.create')
+        ->name('loan-management.staff-requests.store');
+    Route::get('/hr-staff-search', [StaffPurchaseRequestController::class, 'hrStaffSearch'])
+        ->middleware('loan.permission:loan_management.loans.create|loan_management.create|loan_management.loans.edit|loan_management.edit|loan_management.loans.view|loan_management.view')
+        ->name('loan-management.staff-requests.hr-staff-search');
+    Route::get('/{id}', [StaffPurchaseRequestController::class, 'show'])
+        ->whereNumber('id')
+        ->middleware('loan.permission:loan_management.loans.view|loan_management.view')
+        ->name('loan-management.staff-requests.show');
+    Route::get('/{id}/edit', [StaffPurchaseRequestController::class, 'edit'])
+        ->whereNumber('id')
+        ->middleware('loan.permission:loan_management.loans.edit|loan_management.edit')
+        ->name('loan-management.staff-requests.edit');
+    Route::put('/{id}', [StaffPurchaseRequestController::class, 'update'])
+        ->whereNumber('id')
+        ->middleware('loan.permission:loan_management.loans.edit|loan_management.edit')
+        ->name('loan-management.staff-requests.update');
+    Route::get('/{id}/print', [StaffPurchaseRequestController::class, 'print'])
+        ->whereNumber('id')
+        ->middleware('loan.permission:loan_management.loans.view|loan_management.view')
+        ->name('loan-management.staff-requests.print');
+    Route::post('/{id}/approve-stage', [StaffPurchaseRequestController::class, 'approveStage'])
+        ->whereNumber('id')
+        ->middleware('loan.permission:loan_management.loans.approve|loan_management.approve|loan_management.loans.edit|loan_management.edit')
+        ->name('loan-management.staff-requests.approve-stage');
+    Route::post('/{id}/convert', [StaffPurchaseRequestController::class, 'convertToLoan'])
+        ->whereNumber('id')
+        ->middleware('loan.permission:loan_management.loans.create|loan_management.create')
+        ->name('loan-management.staff-requests.convert');
+    Route::delete('/{id}', [StaffPurchaseRequestController::class, 'destroy'])
+        ->whereNumber('id')
+        ->middleware('loan.permission:loan_management.loans.delete|loan_management.delete')
+        ->name('loan-management.staff-requests.destroy');
+});
