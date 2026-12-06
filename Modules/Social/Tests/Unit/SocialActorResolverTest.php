@@ -7,6 +7,7 @@ use Illuminate\Http\Request;
 use Modules\LoanManagement\Entities\LoanCustomer;
 use Modules\Social\Http\Middleware\AuthenticateSocialActor;
 use Modules\Social\Services\SocialActorResolver;
+use Modules\Social\Services\SocialSettingsService;
 use Tests\TestCase;
 
 class SocialActorResolverTest extends TestCase
@@ -51,5 +52,15 @@ class SocialActorResolverTest extends TestCase
         $this->assertIsArray($staffActor);
         $this->assertSame('staff', $staffActor['type']);
         $this->assertSame(7, $staffActor['id']);
+    }
+
+    public function test_social_settings_defaults_include_feed_and_playlists_public_flags(): void
+    {
+        $defaults = SocialSettingsService::defaults();
+
+        $this->assertArrayHasKey('public_feed_enabled', $defaults);
+        $this->assertArrayHasKey('public_playlists_enabled', $defaults);
+        $this->assertTrue($defaults['public_feed_enabled']);
+        $this->assertTrue($defaults['public_playlists_enabled']);
     }
 }

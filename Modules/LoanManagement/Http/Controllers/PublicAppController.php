@@ -794,6 +794,9 @@ class PublicAppController extends Controller
             $feedDbConnected = false;
         }
 
+        $appControl = app(\Modules\LoanManagement\Services\MobileDeviceSessionService::class)
+            ->evaluateAppAccess((string) (request()->query('app_version') ?: request()->header('X-App-Version') ?: ''));
+
         return $this->ok('App settings loaded', [
             'app_name' => 'LoanManagement',
             'support_chat' => true,
@@ -805,16 +808,17 @@ class PublicAppController extends Controller
             'feed_database_connected' => $feedDbConnected,
             'chat_polling_seconds' => (int) config('loanmanagement.chat.polling_interval_seconds', config('loanmanagement.chat_polling_seconds', 5)),
             'customer_api_guard' => (string) config('loanmanagement.customer_api_guard', 'customer_loan_api'),
+            'app_control' => $appControl,
         ]);
     }
 
     public function appVersion()
     {
-        return $this->ok('App version loaded', [
-            'module' => 'LoanManagement',
-            'version' => (string) config('loanmanagement.version', '1.0.0'),
-            'min_flutter_version' => '1.0.0',
-        ]);
+        $appVersion = (string) (request()->query('app_version') ?: request()->header('X-App-Version') ?: '');
+        $control = app(\Modules\LoanManagement\Services\MobileDeviceSessionService::class)
+            ->evaluateAppAccess($appVersion);
+
+        return $this->ok('App version loaded', $control);
     }
 
 

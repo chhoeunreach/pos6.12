@@ -5,6 +5,7 @@ namespace Modules\Social\Http\Controllers\Api;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\DB;
+use Modules\Social\Services\InstallmentPost;
 use Modules\Social\Services\SocialActorResolver;
 use Modules\Social\Services\SocialFeedService;
 use Modules\Social\Services\SocialSettingsService;
@@ -25,7 +26,70 @@ class SocialFeedController extends Controller
                 ], 503);
             }
             return $next($request);
-        })->except(['health']);
+        })->except(['health', 'publicConfig', 'publicMedia']);
+    }
+
+    public function publicMedia(Request $request)
+    {
+        $rawPath = str_replace('\\', '/', trim((string)$request->query('path', '')));
+        $cleanPath = ltrim($rawPath, '/');
+        if ($cleanPath === '' || str_contains($cleanPath, '..')) {
+            abort(404);
+        }
+        if (str_starts_with($cleanPath, 'storage/')) {
+            $cleanPath = substr($cleanPath, strlen('storage/'));
+        }
+
+        $disks = array_unique(array_filter([
+            config('social.media_disk'),
+            'public',
+            config('filesystems.default'),
+            'local',
+        ]));
+
+        foreach ($disks as $diskName) {
+            try {
+                $disk = \Illuminate\Support\Facades\Storage::disk($diskName);
+                if ($disk->exists($cleanPath)) {
+                    $fullPath = $disk->path($cleanPath);
+                    if (is_file($fullPath)) {
+                        return response()->file($fullPath, [
+                            'Cache-Control' => 'public, max-age=604800',
+                        ]);
+                    }
+                }
+            } catch (\Throwable $e) {
+                // Continue checking next configured disk.
+            }
+        }
+
+        $publicCandidate = public_path($cleanPath);
+        if (is_file($publicCandidate)) {
+            return response()->file($publicCandidate, [
+                'Cache-Control' => 'public, max-age=604800',
+            ]);
+        }
+
+        abort(404);
+    }
+
+    public function publicConfig()
+    {
+        $settings = SocialSettingsService::get();
+        return response()->json([
+            'success' => true,
+            'message' => 'Social access configuration',
+            'data' => [
+                'api_enabled' => (bool)$settings['api_enabled'],
+                'public_feed_enabled' => (bool)$settings['public_feed_enabled'],
+                'public_playlists_enabled' => !array_key_exists('public_playlists_enabled', $settings)
+                    || !empty($settings['public_playlists_enabled']),
+                'customer_posting_enabled' => (bool)$settings['customer_posting_enabled'],
+                'customer_installment_posting_enabled' => !empty($settings['customer_posting_enabled'])
+                    && !empty($settings['customer_installment_posting_enabled']),
+                'default_language' => $settings['default_language'] ?? 'km',
+            ],
+        ]);
     }
 
     public function health()
@@ -70,7 +134,11 @@ class SocialFeedController extends Controller
                 'mode' => $settings['mode'],
                 'api_enabled' => (bool)$settings['api_enabled'],
                 'public_feed_enabled' => (bool)$settings['public_feed_enabled'],
+                'public_playlists_enabled' => !array_key_exists('public_playlists_enabled', $settings)
+                    || !empty($settings['public_playlists_enabled']),
                 'customer_posting_enabled' => (bool)$settings['customer_posting_enabled'],
+                'customer_installment_posting_enabled' => !empty($settings['customer_posting_enabled'])
+                    && !empty($settings['customer_installment_posting_enabled']),
                 'connection' => 'mysql_feed',
                 'database' => $database,
                 'connected' => $connected,
@@ -98,8 +166,16 @@ class SocialFeedController extends Controller
     public function publicIndex(Request $request)
     {
         $settings = SocialSettingsService::get();
-        if (empty($settings['public_feed_enabled'])) {
-            abort(403, 'Public Social Feed is disabled in Admin Social Panel.');
+        $actor = $this->resolveActor($request);
+        $publicFeedEnabled = !empty($settings['public_feed_enabled']);
+        $publicPlaylistsEnabled = !array_key_exists('public_playlists_enabled', $settings)
+            || !empty($settings['public_playlists_enabled']);
+        if (!$publicFeedEnabled && $actor === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Authentication required. Social Feed requires login.',
+                'requires_login' => true,
+            ], 401);
         }
 
         $locationId = $request->query('location_id') ? (int)$request->query('location_id') : null;
@@ -107,7 +183,6 @@ class SocialFeedController extends Controller
         $cursor = $request->query('cursor') ? (int)$request->query('cursor') : null;
         $defaultLimit = (int)($settings['per_page_limit'] ?? 15);
         $limit = (int)$request->query('limit', $request->query('per_page', $defaultLimit));
-        $actor = $this->resolveActor($request);
 
         $result = $this->feed->listPublicFeed(
             $locationId,
@@ -127,6 +202,10 @@ class SocialFeedController extends Controller
                 'has_more' => $result['has_more'],
                 'mode' => $settings['mode'],
                 'platform_name' => $settings['platform_name'],
+                'access' => [
+                    'public_feed_enabled' => $publicFeedEnabled,
+                    'public_playlists_enabled' => $publicPlaylistsEnabled,
+                ],
             ],
         ]);
     }
@@ -134,11 +213,14 @@ class SocialFeedController extends Controller
     public function publicShow(Request $request, $post)
     {
         $settings = SocialSettingsService::get();
-        if (empty($settings['public_feed_enabled'])) {
-            abort(403, 'Public Social Feed is disabled in Admin Social Panel.');
-        }
-
         $actor = $this->resolveActor($request);
+        if (empty($settings['public_feed_enabled']) && $actor === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Authentication required. Social Feed requires login.',
+                'requires_login' => true,
+            ], 401);
+        }
         $item = $this->feed->showPublicPost(
             (int)$post,
             $actor ? (int)$actor['id'] : null,
@@ -154,6 +236,15 @@ class SocialFeedController extends Controller
 
     public function publicComments(Request $request, $post)
     {
+        $settings = SocialSettingsService::get();
+        $actor = $this->resolveActor($request);
+        if (empty($settings['public_feed_enabled']) && $actor === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Authentication required. Social Feed requires login.',
+                'requires_login' => true,
+            ], 401);
+        }
         $parentId = $request->query('parent_id') ? (int)$request->query('parent_id') : null;
         $limit = (int)$request->query('limit', 30);
 
@@ -182,32 +273,40 @@ class SocialFeedController extends Controller
     {
         $actor = $this->requireActor($request, $preferredType);
         $settings = SocialSettingsService::get();
-        if ($actor['type'] === SocialActorResolver::ACTOR_CUSTOMER && empty($settings['customer_posting_enabled'])) {
-            abort(403, 'Customer posting is disabled in Admin Social Panel.');
+        $isInstallment = $request->input('post_type') === InstallmentPost::TYPE;
+        if ($actor['type'] === SocialActorResolver::ACTOR_CUSTOMER) {
+            abort_if(empty($settings['customer_posting_enabled']), 403, 'Customer posting is disabled.');
+            abort_if($isInstallment && empty($settings['customer_installment_posting_enabled']), 403,
+                'Customer installment posting is disabled.');
         }
 
-        $validated = $request->validate([
+        $installmentRules = $isInstallment ? InstallmentPost::rules() : [];
+        $validated = $request->validate($installmentRules + [
             'location_id' => ['nullable', 'integer', 'min:1'],
             'location_name' => ['nullable', 'string', 'max:120'],
-            'post_type' => ['nullable', 'in:product_promo,photo,album,video,announcement,tips'],
+            'post_type' => ['nullable', 'in:product_promo,photo,album,video,announcement,tips,installment'],
             'title' => ['required', 'string', 'max:255'],
             'content' => ['nullable', 'string'],
             'language' => ['nullable', 'string', 'max:10'],
             'thumbnail_url' => ['nullable', 'string', 'max:512'],
             'media_urls' => ['nullable', 'array'],
-            'file' => ['nullable', 'file', 'max:20480'],
+            'file' => ['nullable', 'file', 'max:51200'],
+            'thumbnail' => ['nullable', 'file', 'max:5120'],
         ]);
 
         $created = $this->feed->createActorPost(
             $actor['user'],
             $actor['type'],
             $validated,
-            $request->file('file')
+            $request->file('file'),
+            $request->file('thumbnail')
         );
 
         return response()->json([
             'success' => true,
-            'message' => 'Post published',
+            'message' => $created->status === 'pending'
+                ? 'Post submitted and waiting for staff/admin approval.'
+                : 'Post published',
             'data' => $created,
         ]);
     }
@@ -382,10 +481,13 @@ class SocialFeedController extends Controller
 
     public function store(Request $request)
     {
-        $validated = $request->validate([
+        $installmentRules = $request->input('post_type') === InstallmentPost::TYPE
+            ? InstallmentPost::rules()
+            : [];
+        $validated = $request->validate($installmentRules + [
             'location_id' => ['nullable', 'integer', 'min:1'],
             'location_name' => ['nullable', 'string', 'max:120'],
-            'post_type' => ['nullable', 'in:product_promo,photo,album,video,announcement,tips,share'],
+            'post_type' => ['nullable', 'in:product_promo,photo,album,video,announcement,tips,share,installment'],
             'shared_post_id' => ['nullable', 'integer', 'min:1'],
             'title' => ['required', 'string', 'max:255'],
             'content' => ['nullable', 'string'],
@@ -393,8 +495,12 @@ class SocialFeedController extends Controller
             'country_code' => ['nullable', 'string', 'max:4'],
             'pos_product_id' => ['nullable', 'integer', 'min:1'],
             'price' => ['nullable', 'numeric', 'min:0'],
+            'down_payment' => ['nullable', 'numeric', 'min:0'],
             'currency' => ['nullable', 'string', 'max:10'],
             'estimated_monthly_payment' => ['nullable', 'numeric', 'min:0'],
+            'installment_plans' => ['nullable', 'array', 'max:12'],
+            'installment_plans.*.months' => ['required_with:installment_plans', 'integer', 'min:1', 'max:120'],
+            'installment_plans.*.monthly_payment' => ['required_with:installment_plans', 'numeric', 'min:0.01'],
             'cta_type' => ['nullable', 'in:chat,call,telegram,none'],
             'cta_phone' => ['nullable', 'string', 'max:40'],
             'thumbnail_url' => ['nullable', 'string', 'max:512'],
@@ -403,19 +509,41 @@ class SocialFeedController extends Controller
             'is_pinned' => ['nullable', 'boolean'],
             'send_push' => ['nullable', 'boolean'],
             'status' => ['nullable', 'in:draft,published,archived'],
-            'file' => ['nullable', 'file', 'max:20480'],
+            'file' => ['nullable', 'file', 'max:51200'],
+            'thumbnail' => ['nullable', 'file', 'max:5120'],
         ]);
 
         $created = $this->feed->createPost(
             $request->user(),
             $validated,
-            $request->file('file')
+            $request->file('file'),
+            $request->file('thumbnail')
         );
 
         return response()->json([
             'success' => true,
-            'message' => 'Post published',
+            'message' => $created->status === 'pending'
+                ? 'Post submitted and waiting for staff/admin approval.'
+                : 'Post published',
             'data' => $created,
+        ]);
+    }
+
+    public function approve(Request $request, $post)
+    {
+        return response()->json([
+            'success' => true,
+            'message' => 'Post approved and published',
+            'data' => $this->feed->approvePost($request->user(), (int)$post),
+        ]);
+    }
+
+    public function reject(Request $request, $post)
+    {
+        return response()->json([
+            'success' => true,
+            'message' => 'Post rejected',
+            'data' => $this->feed->rejectPost($request->user(), (int)$post),
         ]);
     }
 

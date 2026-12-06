@@ -63,6 +63,13 @@ class BusinessSettingsService
         'home_subtitle' => 'Register with NTL CO.LTD and our team will contact you about your loan request.',
         'home_body' => 'Fast customer registration, clear payment schedules, Telegram updates, and easy support from our branch team.',
         'invoice_message_template' => "❤️ **{Customer Name}** អរគុណសម្រាប់ការទូទាត់ និងការទុកចិត្តលើ **{Business Name}**។\n🧾 វិក្កយបត្ររបស់អ្នកសូមមើលខាងក្រោម។",
+        'mobile_latest_version' => '1.0.0',
+        'mobile_min_version' => '1.0.0',
+        'mobile_force_update' => false,
+        'mobile_maintenance_mode' => false,
+        'mobile_update_message' => '',
+        'mobile_update_url' => '',
+        'mobile_require_login_approval' => false,
     ];
 
     public static function get(): array
@@ -133,6 +140,13 @@ class BusinessSettingsService
             'home_cms' => CmsHomeService::normalize($data['home_cms'] ?? $current['home_cms']),
             'home_hero_path' => array_key_exists('home_hero_path', $data) ? $data['home_hero_path'] : $current['home_hero_path'],
             'invoice_message_template' => self::cleanMultilineText($data['invoice_message_template'] ?? $current['invoice_message_template'], 2000, self::DEFAULTS['invoice_message_template']),
+            'mobile_latest_version' => self::cleanText($data['mobile_latest_version'] ?? $current['mobile_latest_version'], 32) ?: self::DEFAULTS['mobile_latest_version'],
+            'mobile_min_version' => self::cleanText($data['mobile_min_version'] ?? $current['mobile_min_version'], 32) ?: self::DEFAULTS['mobile_min_version'],
+            'mobile_force_update' => array_key_exists('mobile_force_update', $data) ? filter_var($data['mobile_force_update'], FILTER_VALIDATE_BOOLEAN) : (bool) $current['mobile_force_update'],
+            'mobile_maintenance_mode' => array_key_exists('mobile_maintenance_mode', $data) ? filter_var($data['mobile_maintenance_mode'], FILTER_VALIDATE_BOOLEAN) : (bool) $current['mobile_maintenance_mode'],
+            'mobile_update_message' => self::cleanMultilineText($data['mobile_update_message'] ?? $current['mobile_update_message'], 1000, ''),
+            'mobile_update_url' => self::cleanText($data['mobile_update_url'] ?? $current['mobile_update_url'], 500),
+            'mobile_require_login_approval' => array_key_exists('mobile_require_login_approval', $data) ? filter_var($data['mobile_require_login_approval'], FILTER_VALIDATE_BOOLEAN) : (bool) $current['mobile_require_login_approval'],
         ];
 
         $path = self::path();
@@ -157,6 +171,21 @@ class BusinessSettingsService
     public static function isCustomerLoginEnabled(): bool
     {
         return (bool) (self::get()['customer_login_enabled'] ?? true);
+    }
+
+    public static function mobileControlConfig(?int $businessId = null): array
+    {
+        $all = self::get();
+
+        return [
+            'mobile_latest_version' => (string) ($all['mobile_latest_version'] ?? '1.0.0'),
+            'mobile_min_version' => (string) ($all['mobile_min_version'] ?? '1.0.0'),
+            'mobile_force_update' => (bool) ($all['mobile_force_update'] ?? false),
+            'mobile_maintenance_mode' => (bool) ($all['mobile_maintenance_mode'] ?? false),
+            'mobile_update_message' => (string) ($all['mobile_update_message'] ?? ''),
+            'mobile_update_url' => (string) ($all['mobile_update_url'] ?? ''),
+            'mobile_require_login_approval' => (bool) ($all['mobile_require_login_approval'] ?? false),
+        ];
     }
 
     public static function seedCmsDefaults(): void

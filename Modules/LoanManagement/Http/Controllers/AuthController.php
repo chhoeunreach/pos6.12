@@ -7,6 +7,7 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
+use Modules\LoanManagement\Services\MobileDeviceSessionService;
 
 class AuthController extends Controller
 {
@@ -69,36 +70,36 @@ class AuthController extends Controller
             $user = ($hasContactNo || $hasContactNumber) ? $userQuery->first() : null;
 
             if (! empty($user) && Hash::check($data['password'], (string) $user->password)) {
-                auth()->login($user);
-                $token = null;
-                if (method_exists($user, 'createToken')) {
-                    $tokenResult = $user->createToken('loan-management');
-                    $token = $tokenResult->accessToken ?? ($tokenResult->plainTextToken ?? null);
-                }
-
-                return $this->ok('Login success', ['token' => $token, 'user' => $user]);
+                return $this->completeStaffLogin($user, $request);
             }
         }
 
         if ($field !== 'mobile') {
             $user = $this->applyLoginScope(User::query())->where($field, $value)->first();
             if (! empty($user) && Hash::check($data['password'], (string) $user->password)) {
-                auth()->login($user);
-                $token = null;
-                if (method_exists($user, 'createToken')) {
-                    $tokenResult = $user->createToken('loan-management');
-                    $token = $tokenResult->accessToken ?? ($tokenResult->plainTextToken ?? null);
-                }
-
-                return $this->ok('Login success', ['token' => $token, 'user' => $user]);
+                return $this->completeStaffLogin($user, $request);
             }
         }
 
         return $this->fail('Invalid credentials', 401, (object) []);
     }
 
+    protected function completeStaffLogin($user, Request $request)
+    {
+        $sessions = app(MobileDeviceSessionService::class);
+        $loginPayload = $sessions->handleLogin($user, 'staff', $request, $user->toArray());
+        if (! empty($loginPayload['requires_approval'])) {
+            return $this->ok($loginPayload['message'] ?? 'Pending approval', $loginPayload, 202);
+        }
+
+        auth()->login($user);
+
+        return $this->ok('Login success', $loginPayload);
+    }
+
     public function logout(Request $request)
     {
+        app(MobileDeviceSessionService::class)->revokeByRequest($request);
         if ($request->user() && method_exists($request->user(), 'token') && $request->user()->token()) {
             $request->user()->token()->revoke();
         } elseif ($request->user() && method_exists($request->user(), 'currentAccessToken') && $request->user()->currentAccessToken()) {

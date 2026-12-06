@@ -30,10 +30,19 @@
                             <label><input type="checkbox" name="api_enabled" value="1" @checked(!empty($settings['api_enabled']))> Enable Social Platform API</label>
                         </div>
                         <div class="col-md-6 form-group">
-                            <label><input type="checkbox" name="public_feed_enabled" value="1" @checked(!empty($settings['public_feed_enabled']))> Allow Public Guest Browsing</label>
+                            <label><input type="checkbox" name="public_feed_enabled" value="1" @checked(!empty($settings['public_feed_enabled']))> Allow Public Social Feed (No Login)</label>
+                            <p class="help-block">Unchecked = Require login to view Social Feed (បិទ = តម្រូវឱ្យ Login ទើបមើល Social Feed បាន).</p>
+                        </div>
+                        <div class="col-md-6 form-group">
+                            <label><input type="checkbox" name="public_playlists_enabled" value="1" @checked(!isset($settings['public_playlists_enabled']) || !empty($settings['public_playlists_enabled']))> Allow Public Videos &amp; Playlists (No Login)</label>
+                            <p class="help-block">Unchecked = Require login to use Videos &amp; Playlists (បិទ = តម្រូវឱ្យ Login ទើបប្រើ វីដេអូ &amp; Playlist បាន).</p>
                         </div>
                         <div class="col-md-6 form-group">
                             <label><input type="checkbox" name="customer_posting_enabled" value="1" @checked(!empty($settings['customer_posting_enabled']))> Allow Customer Posts</label>
+                        </div>
+                        <div class="col-md-6 form-group">
+                            <label><input type="checkbox" name="customer_installment_posting_enabled" value="1" @checked(!empty($settings['customer_installment_posting_enabled']))> Allow Customer Installment Posts</label>
+                            <p class="help-block">Requires Allow Customer Posts. Customer posts follow the approval settings below.</p>
                         </div>
                         <div class="col-md-6 form-group">
                             <label><input type="checkbox" name="allow_video_transcode" value="1" @checked(!empty($settings['allow_video_transcode']))> Enable HLS Video Transcoding</label>
@@ -84,6 +93,57 @@
     </div>
 
     <div class="col-md-5">
+        <div class="box box-primary" id="customer-auto-approval">
+            <div class="box-header with-border">
+                <h3 class="box-title">Customer Post Auto-Approval</h3>
+            </div>
+            <div class="box-body">
+                <p>New posts from the customers below appear immediately. Posts already pending still need approval.</p>
+                @if($autoApprovals !== null)
+                    <form method="post" action="{{ route('social.admin.settings.auto_approval.enable') }}">
+                        @csrf
+                        <div class="form-group">
+                            <label for="auto-approve-customer">Customer ID</label>
+                            <div class="input-group">
+                                <input id="auto-approve-customer" type="number" min="1" step="1"
+                                    name="auto_approve_customer_id" class="form-control" required
+                                    value="{{ old('auto_approve_customer_id', request('customer_id')) }}">
+                                <span class="input-group-btn">
+                                    <button type="submit" class="btn btn-primary">Enable Auto-Approval</button>
+                                </span>
+                            </div>
+                        </div>
+                    </form>
+                    @if($autoApprovals->isEmpty())
+                        <p class="text-muted">No customers on this page have auto-approval.</p>
+                    @else
+                        <table class="table">
+                            <thead>
+                                <tr><th>Customer</th><th>Action</th></tr>
+                            </thead>
+                            <tbody>
+                                @foreach($autoApprovals as $approval)
+                                    <tr>
+                                        <td>#{{ $approval->customer_id }} {{ $approval->customer?->khmer_name ?: $approval->customer?->name }}</td>
+                                        <td>
+                                            <form method="post" action="{{ route('social.admin.settings.auto_approval.disable', $approval->customer_id) }}">
+                                                @csrf
+                                                @method('DELETE')
+                                                <button type="submit" class="btn btn-default btn-xs">Require Approval</button>
+                                            </form>
+                                        </td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    @endif
+                    {{ $autoApprovals->links('pagination::bootstrap-4') }}
+                @else
+                    <p class="text-muted">Auto-approval settings are unavailable.</p>
+                @endif
+            </div>
+        </div>
+
         <div class="box box-{{ $dbStatus['connected'] ? 'success' : 'danger' }}">
             <div class="box-header with-border">
                 <h3 class="box-title">Database & Endpoints</h3>
