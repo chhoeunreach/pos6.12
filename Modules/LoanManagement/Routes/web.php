@@ -80,6 +80,8 @@ Route::middleware(['web', 'auth', 'SetSessionData', 'language', 'timezone', 'Adm
             Route::get('/customers-workflow/{page}', [LoanCollectionController::class, 'index'])->whereIn('page', ['contact-history'])->name('loan-management.customer-workflow.page');
             Route::get('/collection-reports', [LoanCollectionController::class, 'reports'])->name('loan-management.collection.reports');
             Route::get('/collection-reports/{report}', [LoanCollectionController::class, 'report'])->name('loan-management.collection.report');
+            Route::get('/collection/loans/{loan}/action', [LoanCollectionController::class, 'actionModal'])->whereNumber('loan')->name('loan-management.collection.action.modal');
+            Route::post('/collection/loans/{loan}/action', [LoanCollectionController::class, 'storeAction'])->whereNumber('loan')->name('loan-management.collection.action.store');
         });
 
         Route::middleware('loan.permission:loan_management.loans.create|loan_management.create')->group(function () {
@@ -355,6 +357,7 @@ Route::middleware(['web', 'auth', 'SetSessionData', 'language', 'timezone', 'Adm
         });
         Route::get('/monthly-payments', [DashboardController::class, 'placeholder'])->middleware('loan.permission:loan_management.monthly_payments.view|loan_management.view')->defaults('page', 'Monthly Payments')->name('loan-management.monthly-payments.index');
         Route::get('/overdue', [DashboardController::class, 'overdue'])->middleware('loan.permission:loan_management.overdue.view|loan_management.view')->name('loan-management.overdue.index');
+        Route::post('/overdue/batch-telegram', [DashboardController::class, 'sendOverdueTelegramReminders'])->middleware('loan.permission:loan_management.overdue.view|loan_management.collection.view|loan_management.view')->name('loan-management.overdue.batch-telegram');
         Route::get('/collection-visits', [DashboardController::class, 'collectionVisits'])->middleware('loan.permission:loan_management.collection_visits.view|loan_management.collection.view|loan_management.view')->name('loan-management.collection-visits.index');
         Route::get('/gps', [AdminCustomerTrackingController::class, 'index'])->middleware('loan.permission:loan_management.gps.view|loan_management.customer_gps.manage')->name('loan-management.gps.index');
         Route::get('/finance/aba-transactions', [DashboardController::class, 'placeholder'])->middleware('loan.permission:loan_management.aba.view|loan_management.view')->defaults('page', 'ABA Transactions')->name('loan-management.aba.index');

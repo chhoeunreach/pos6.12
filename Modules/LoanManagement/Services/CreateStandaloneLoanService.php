@@ -317,13 +317,14 @@ class CreateStandaloneLoanService
         $flatInterestPer = round($principal * $rate, 2);
 
         for ($i = 1; $i <= $months; $i++) {
-            if ($frequency === 'weekly') {
-                $dueDate = $firstDue->copy()->addWeeks($i - 1)->toDateString();
-            } elseif ($frequency === 'daily') {
-                $dueDate = $firstDue->copy()->addDays($i - 1)->toDateString();
-            } else {
-                $dueDate = $firstDue->copy()->addMonths($i - 1)->toDateString();
-            }
+            $dueDate = match ($frequency) {
+                'daily' => $firstDue->copy()->addDays($i - 1)->toDateString(),
+                'weekly' => $firstDue->copy()->addWeeks($i - 1)->toDateString(),
+                'biweekly' => $firstDue->copy()->addWeeks(($i - 1) * 2)->toDateString(),
+                'quarterly' => $firstDue->copy()->addMonths(($i - 1) * 3)->toDateString(),
+                'yearly' => $firstDue->copy()->addYears($i - 1)->toDateString(),
+                default => $firstDue->copy()->addMonths($i - 1)->toDateString(),
+            };
 
             $principalPart = ($i === $months) ? round($remaining, 2) : $principalPer;
             $interest = $interestType === 'reducing_balance'
@@ -351,6 +352,16 @@ class CreateStandaloneLoanService
 
         $loanId = DB::connection('mysql_loan')->transaction(function () use ($data) {
             $customerId = $this->resolveOrCreateCustomer($data);
+
+            if ($customerId && empty($data['allow_blacklisted_override']) && Schema::connection('mysql_loan')->hasTable('loan_customers')) {
+                $cust = DB::connection('mysql_loan')->table('loan_customers')->where('id', $customerId)->first();
+                if ($cust && ! empty($cust->blacklist_status)) {
+                    $reason = trim((string) ($cust->blacklist_reason ?? ''));
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'customer_id' => ['Customer is blacklisted and cannot apply for a new installment loan' . ($reason !== '' ? ': ' . $reason : '.')],
+                    ]);
+                }
+            }
 
             $effectiveDownPayment = $this->totalInitialPaymentAmount($data);
             if ($effectiveDownPayment <= 0) {
@@ -680,8 +691,24 @@ class CreateStandaloneLoanService
                 $this->storeLoanPhotoFile($photoPath, $loanId, 'product_photo', 'loan-product-'.$loanId.'-'.($index + 1).'.'.pathinfo($photoPath, PATHINFO_EXTENSION));
             }
 
+            $costPrice = isset($item['cost_price']) && $item['cost_price'] !== '' ? max(0, (float) $item['cost_price']) : null;
+            if ($costPrice === null && ! empty($item['loan_product_id']) && Schema::connection('mysql_loan')->hasTable('loan_products')) {
+                $lpCost = DB::connection('mysql_loan')->table('loan_products')->where('id', (int) $item['loan_product_id'])->value('cost_price');
+                if ($lpCost !== null) {
+                    $costPrice = (float) $lpCost;
+                }
+            }
+            if ($costPrice === null && $sku !== '' && Schema::connection('mysql_loan')->hasTable('loan_products')) {
+                $lpCost = DB::connection('mysql_loan')->table('loan_products')->where('sku', $sku)->value('cost_price');
+                if ($lpCost !== null) {
+                    $costPrice = (float) $lpCost;
+                }
+            }
+
             DB::connection('mysql_loan')->table('loan_items')->insert($this->filterColumns('loan_items', [
                 'loan_id' => $loanId,
+                'loan_product_id' => ! empty($item['loan_product_id']) ? (int) $item['loan_product_id'] : null,
+                'product_id' => ! empty($item['product_id']) ? (int) $item['product_id'] : null,
                 'product_name_snapshot' => $productName,
                 'sku_snapshot' => $sku ?: null,
                 'imei_snapshot' => $imei ?: null,
@@ -697,6 +724,7 @@ class CreateStandaloneLoanService
                 'product_ocr_raw_text' => trim((string) ($item['product_ocr_raw_text'] ?? '')) ?: null,
                 'qty' => $qty,
                 'unit_price' => $unitPrice,
+                'cost_price' => $costPrice,
                 'line_total' => $lineTotal,
                 'total_price' => $lineTotal,
                 'created_at' => now(),
@@ -1179,7 +1207,7 @@ class CreateStandaloneLoanService
             $methodService = app(LoanPaymentMethodService::class);
 
             if ($paymentMethod !== '') {
-                $unifiedTypes = $methodService->options((object) ['main_location_id' => $loanPayload['main_location_id'] ?? null], 'mysql_loan');
+                $unifiedTypes = $methodService->options((object) ['main_location_id' => $loanPayload['business_location_id'] ?? null], 'mysql_loan');
                 $paymentMethodName = $methodService->canonicalName($paymentMethod, $unifiedTypes, 'mysql_loan');
             } elseif (! empty($paymentMethodId) && Schema::hasTable('payment_methods')) {
                 $paymentMethodName = (string) (DB::table('payment_methods')->where('id', $paymentMethodId)->value('name') ?: 'Unknown');
@@ -1191,8 +1219,15 @@ class CreateStandaloneLoanService
                 $exchangeRate = 1;
             }
             $currency = (string) ($payment['currency'] ?? ($data['currency'] ?? 'USD'));
-            $paymentStatus = (string) ($payment['status'] ?? 'completed');
-            $combinedNote = trim((string) ($payment['note'] ?? ''));
+            $paymentStatus = (string) ($payment['status'] ?? 'confirmed');
+            $extraNote = collect([
+                ! empty($payment['account_name']) ? 'Account: ' . trim((string) $payment['account_name']) : null,
+                ! empty($payment['account_number']) ? 'Acc#: ' . trim((string) $payment['account_number']) : null,
+                ! empty($payment['transaction_id']) ? 'Txn#: ' . trim((string) $payment['transaction_id']) : null,
+                ! empty($payment['channel']) ? 'Channel: ' . trim((string) $payment['channel']) : null,
+                trim((string) ($payment['note'] ?? '')) ?: null,
+            ])->filter()->implode(' | ');
+            $referenceNo = trim((string) ($payment['reference_number'] ?? $payment['transaction_id'] ?? '')) ?: null;
 
             $paymentPayload = $this->filterColumns('loan_payments', [
                 'loan_id' => $loanId,
@@ -1203,14 +1238,19 @@ class CreateStandaloneLoanService
                 'customer_id' => $loanPayload['customer_id'] ?? null,
                 'customer_name_snapshot' => $loanPayload['customer_name_snapshot'] ?? null,
                 'customer_phone_snapshot' => $loanPayload['customer_phone_snapshot'] ?? null,
+                'channel' => $paymentMethod ?: $paymentMethodName,
                 'payment_method_snapshot' => $paymentMethodName,
                 'paid_date' => $paidDate,
+                'payment_date' => $paidDate,
+                'paid_at' => $paidDate . ' ' . now()->format('H:i:s'),
                 'currency' => $currency,
                 'exchange_rate' => $exchangeRate,
+                'amount' => $amount,
                 'total_paid' => $amount,
                 'total_paid_base' => round($amount * $exchangeRate, 4),
-                'reference_number' => $payment['reference_number'] ?? null,
-                'note' => $combinedNote ?: null,
+                'reference_number' => $referenceNo,
+                'reference_no' => $referenceNo,
+                'note' => $extraNote ?: null,
                 'status' => $paymentStatus,
                 'received_by' => auth()->id(),
                 'received_by_name_snapshot' => $this->resolveAuthUserName(),

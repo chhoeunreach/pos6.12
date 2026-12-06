@@ -1799,7 +1799,7 @@ class LoanInstallmentListController extends Controller
         if ($this->loanTableExists('loan_payment_schedules')) {
             $scheduleQuery = DB::connection('mysql_loan')->table('loan_payment_schedules')
                 ->where('loan_id', $loan)
-                ->whereIn('status', ['pending', 'unpaid', 'partial', 'late'])
+                ->whereIn('status', \Modules\LoanManagement\Services\LoanScheduleAllocationService::OPEN_SCHEDULE_STATUSES)
                 ->orderBy($this->loanTableHasCol('loan_payment_schedules', 'due_date') ? 'due_date' : 'id')
                 ->orderBy('id');
             $this->excludeDeletedLoanRows($scheduleQuery, 'loan_payment_schedules');
@@ -1860,7 +1860,7 @@ class LoanInstallmentListController extends Controller
         if ($this->loanTableExists('loan_payment_schedules')) {
             $scheduleQuery = DB::connection('mysql_loan')->table('loan_payment_schedules')
                 ->where('loan_id', $loan)
-                ->whereIn('status', ['pending', 'unpaid', 'partial', 'late'])
+                ->whereIn('status', \Modules\LoanManagement\Services\LoanScheduleAllocationService::OPEN_SCHEDULE_STATUSES)
                 ->orderBy($this->loanTableHasCol('loan_payment_schedules', 'due_date') ? 'due_date' : 'id')
                 ->orderBy('id');
             $this->excludeDeletedLoanRows($scheduleQuery, 'loan_payment_schedules');
@@ -2091,7 +2091,13 @@ class LoanInstallmentListController extends Controller
                         'updated_at' => now(),
                     ]));
                 } elseif ($isPayOff) {
-                    $payOffScheduleId = $this->applyLoanPayOffToSchedules($loan, $totalAmount, $payOffDiscountAmount, $paidAt);
+                    $payOffResult = $this->applyLoanPayOffToSchedules($loan, $totalAmount, $payOffDiscountAmount, $paidAt);
+                    $payOffScheduleId = $payOffResult['schedule_id'] ?? null;
+                    $this->distributePaymentBreakdown($createdPaymentIds, $paymentLines, [
+                        'principal_paid' => (float) ($payOffResult['principal_paid'] ?? 0),
+                        'interest_paid' => (float) ($payOffResult['interest_paid'] ?? 0),
+                        'penalty_amount' => (float) ($payOffResult['penalty_amount'] ?? 0),
+                    ]);
                     if ($payOffScheduleId && $this->loanTableHasCol('loan_payments', 'schedule_id')) {
                         DB::connection('mysql_loan')->table('loan_payments')
                             ->whereIn('id', $createdPaymentIds)
@@ -2101,7 +2107,9 @@ class LoanInstallmentListController extends Controller
                             ]));
                     }
                 } else {
-                    $this->applyLoanPaymentToSchedules($loan, $totalAmount, $paidAt, $selectedScheduleId);
+                    $allocation = app(\Modules\LoanManagement\Services\LoanScheduleAllocationService::class)
+                        ->allocatePaymentToSchedules($loan, $totalAmount, $paidAt, $selectedScheduleId);
+                    $this->distributePaymentBreakdown($createdPaymentIds, $paymentLines, $allocation);
                 }
                 $this->refreshLoanPaymentTotals($loan, $totalAmount);
             });
@@ -3714,7 +3722,7 @@ class LoanInstallmentListController extends Controller
         $query = DB::connection('mysql_loan')
             ->table('loan_payment_schedules')
             ->where('loan_id', $loan)
-            ->whereIn('status', ['pending', 'unpaid', 'partial', 'late']);
+            ->whereIn('status', \Modules\LoanManagement\Services\LoanScheduleAllocationService::OPEN_SCHEDULE_STATUSES);
         $this->excludeDeletedLoanRows($query, 'loan_payment_schedules');
 
         return $query
@@ -3818,27 +3826,34 @@ class LoanInstallmentListController extends Controller
         }
 
         $remainingPrincipal = (float) $schedules->sum(function ($schedule) {
-            return (float) ($schedule->principal_amount ?? $schedule->principal_due ?? 0);
+            $pTotal = (float) ($schedule->principal_amount ?? $schedule->principal_due ?? 0);
+            $paid = (float) ($schedule->paid_amount ?? $schedule->amount_paid ?? 0);
+            $penalty = (float) ($schedule->penalty_due ?? 0);
+            $interest = (float) ($schedule->interest_amount ?? $schedule->interest_due ?? 0);
+            $principalAlreadyPaid = max(0.0, $paid - $penalty - $interest);
+            return max(0.0, $pTotal - $principalAlreadyPaid);
         });
+
+        $accruedPenalty = (float) $schedules->sum(fn ($s) => max(0.0, (float) ($s->penalty_due ?? 0)));
 
         $oneMonthInterest = (float) $schedules
             ->map(fn ($schedule) => (float) ($schedule->interest_amount ?? $schedule->interest_due ?? 0))
             ->first(fn ($interest) => $interest > 0, 0);
 
-        $payOffAmount = round($remainingPrincipal + $oneMonthInterest, 2);
+        $payOffAmount = round($remainingPrincipal + $oneMonthInterest + $accruedPenalty, 2);
 
         return max(0.01, $payOffAmount > 0 ? $payOffAmount : (float) ($loanRow->balance_amount ?? 0));
     }
 
-    protected function applyLoanPayOffToSchedules(int $loan, float $amount, float $discountAmount, string $paidAt): ?int
+    protected function applyLoanPayOffToSchedules(int $loan, float $amount, float $discountAmount, string $paidAt): array
     {
         if (! $this->loanTableExists('loan_payment_schedules')) {
-            return null;
+            return ['schedule_id' => null, 'principal_paid' => 0.0, 'interest_paid' => 0.0, 'penalty_amount' => 0.0];
         }
 
         $schedules = DB::connection('mysql_loan')->table('loan_payment_schedules')
             ->where('loan_id', $loan)
-            ->whereIn('status', ['pending', 'unpaid', 'partial', 'late'])
+            ->whereIn('status', \Modules\LoanManagement\Services\LoanScheduleAllocationService::OPEN_SCHEDULE_STATUSES)
             ->when($this->loanTableHasCol('loan_payment_schedules', 'deleted_at'), fn ($query) => $query->whereNull('deleted_at'))
             ->orderBy($this->loanTableHasCol('loan_payment_schedules', 'due_date') ? 'due_date' : 'id')
             ->orderBy('id')
@@ -3846,16 +3861,22 @@ class LoanInstallmentListController extends Controller
 
         $payOffSchedule = $schedules->first();
         if (! $payOffSchedule) {
-            return null;
+            return ['schedule_id' => null, 'principal_paid' => 0.0, 'interest_paid' => 0.0, 'penalty_amount' => 0.0];
         }
 
         $remainingPrincipal = round((float) $schedules->sum(function ($schedule) {
-            return (float) ($schedule->principal_amount ?? $schedule->principal_due ?? 0);
+            $pTotal = (float) ($schedule->principal_amount ?? $schedule->principal_due ?? 0);
+            $paid = (float) ($schedule->paid_amount ?? $schedule->amount_paid ?? 0);
+            $penalty = (float) ($schedule->penalty_due ?? 0);
+            $interest = (float) ($schedule->interest_amount ?? $schedule->interest_due ?? 0);
+            $principalAlreadyPaid = max(0.0, $paid - $penalty - $interest);
+            return max(0.0, $pTotal - $principalAlreadyPaid);
         }), 2);
+        $accruedPenalty = round((float) $schedules->sum(fn ($s) => max(0.0, (float) ($s->penalty_due ?? 0))), 2);
         $oneMonthInterest = round((float) $schedules
             ->map(fn ($schedule) => (float) ($schedule->interest_amount ?? $schedule->interest_due ?? 0))
             ->first(fn ($interest) => $interest > 0, 0), 2);
-        $calculatedPayOffAmount = round($remainingPrincipal + $oneMonthInterest, 2);
+        $calculatedPayOffAmount = round($remainingPrincipal + $oneMonthInterest + $accruedPenalty, 2);
         $discountAmount = min(max(0, round($discountAmount, 2)), $calculatedPayOffAmount);
         $paidAmount = round($amount, 2);
         $payOffAmount = max($calculatedPayOffAmount, round($paidAmount + $discountAmount, 2));
@@ -3869,6 +3890,7 @@ class LoanInstallmentListController extends Controller
             'interest_due' => $oneMonthInterest,
             'interest' => $oneMonthInterest,
             'benefit_value' => $oneMonthInterest,
+            'penalty_due' => $accruedPenalty,
             'schedule_amount' => $payOffAmount,
             'amount_due' => $payOffAmount,
             'total' => $payOffAmount,
@@ -3890,163 +3912,84 @@ class LoanInstallmentListController extends Controller
             ->filter(fn ($id) => $id !== (int) $payOffSchedule->id)
             ->values();
 
-        if ($futureScheduleIds->isEmpty()) {
-            return (int) $payOffSchedule->id;
+        if ($futureScheduleIds->isNotEmpty()) {
+            if ($this->loanTableHasCol('loan_payment_schedules', 'deleted_at')) {
+                DB::connection('mysql_loan')->table('loan_payment_schedules')->whereIn('id', $futureScheduleIds->all())->update($this->loanSafeColumns('loan_payment_schedules', [
+                    'deleted_at' => now(),
+                    'updated_at' => now(),
+                ]));
+            } else {
+                DB::connection('mysql_loan')->table('loan_payment_schedules')->whereIn('id', $futureScheduleIds->all())->delete();
+            }
         }
 
-        if ($this->loanTableHasCol('loan_payment_schedules', 'deleted_at')) {
-            DB::connection('mysql_loan')->table('loan_payment_schedules')->whereIn('id', $futureScheduleIds->all())->update($this->loanSafeColumns('loan_payment_schedules', [
-                'deleted_at' => now(),
-                'updated_at' => now(),
-            ]));
-            return (int) $payOffSchedule->id;
-        }
+        $penaltyPaid = min($paidAmount, $accruedPenalty);
+        $remAfterPen = max(0.0, $paidAmount - $penaltyPaid);
+        $netInterest = max(0.0, $oneMonthInterest - $discountAmount);
+        $interestPaid = min($remAfterPen, $netInterest);
+        $principalPaid = max(0.0, round($remAfterPen - $interestPaid, 2));
 
-        DB::connection('mysql_loan')->table('loan_payment_schedules')->whereIn('id', $futureScheduleIds->all())->delete();
-
-        return (int) $payOffSchedule->id;
+        return [
+            'schedule_id' => (int) $payOffSchedule->id,
+            'principal_paid' => round($principalPaid, 2),
+            'interest_paid' => round($interestPaid, 2),
+            'penalty_amount' => round($penaltyPaid, 2),
+        ];
     }
 
-    protected function applyLoanPaymentToSchedules(int $loan, float $amount, string $paidAt, ?int $selectedScheduleId = null): void
+    protected function distributePaymentBreakdown(array $paymentIds, $paymentLines, array $breakdown): void
     {
-        if (! $this->loanTableExists('loan_payment_schedules')) {
+        if (empty($paymentIds)) {
+            return;
+        }
+        $totalPaid = round((float) collect($paymentLines)->sum('amount'), 2);
+        if ($totalPaid <= 0) {
             return;
         }
 
-        $query = DB::connection('mysql_loan')->table('loan_payment_schedules')
-            ->where('loan_id', $loan)
-            ->whereIn('status', ['pending', 'unpaid', 'partial', 'late']);
-        $this->excludeDeletedLoanRows($query, 'loan_payment_schedules');
+        $pTotal = round((float) ($breakdown['principal_paid'] ?? 0), 2);
+        $iTotal = round((float) ($breakdown['interest_paid'] ?? 0), 2);
+        $penTotal = round((float) ($breakdown['penalty_amount'] ?? 0), 2);
 
-        if ($selectedScheduleId) {
-            $query->orderByRaw('CASE WHEN id = '.((int) $selectedScheduleId).' THEN 0 ELSE 1 END');
-        }
+        $pRem = $pTotal;
+        $iRem = $iTotal;
+        $penRem = $penTotal;
+        $lastIdx = count($paymentIds) - 1;
 
-        $schedules = $query
-            ->orderBy($this->loanTableHasCol('loan_payment_schedules', 'due_date') ? 'due_date' : 'id')
-            ->orderBy('id')
-            ->get();
-
-        $remaining = round($amount, 2);
-        foreach ($schedules as $index => $schedule) {
-            if ($remaining <= 0) {
-                break;
+        foreach ($paymentIds as $idx => $paymentId) {
+            $lineAmount = (float) ($paymentLines[$idx]['amount'] ?? 0);
+            if ($idx === $lastIdx) {
+                $pPart = round($pRem, 2);
+                $iPart = round($iRem, 2);
+                $penPart = round($penRem, 2);
+            } else {
+                $ratio = $lineAmount / $totalPaid;
+                $pPart = round($pTotal * $ratio, 2);
+                $iPart = round($iTotal * $ratio, 2);
+                $penPart = round($penTotal * $ratio, 2);
+                $pRem = max(0.0, round($pRem - $pPart, 2));
+                $iRem = max(0.0, round($iRem - $iPart, 2));
+                $penRem = max(0.0, round($penRem - $penPart, 2));
             }
 
-            $due = (float) ($schedule->balance_amount ?? $schedule->amount_balance ?? $schedule->schedule_amount ?? $schedule->amount_due ?? 0);
-            if ($due <= 0) {
-                continue;
-            }
-
-            $existingPaidAmount = (float) ($schedule->paid_amount ?? $schedule->amount_paid ?? 0);
-            $appliedAmount = ($due > $remaining && round($due - $remaining, 2) <= 0.02) ? $due : $remaining;
-            $newPaid = round($existingPaidAmount + $appliedAmount, 2);
-            $newBalance = max(0, round($due - $appliedAmount, 2));
-            $creditToNextInstallments = max(0, round($remaining - $due, 2));
-
-            DB::connection('mysql_loan')->table('loan_payment_schedules')->where('id', $schedule->id)->update($this->loanSafeColumns('loan_payment_schedules', [
-                'amount_paid' => $newPaid,
-                'paid_amount' => $newPaid,
-                'paid_value' => $newPaid,
-                'amount_balance' => $newBalance,
-                'balance_amount' => $newBalance,
-                'status' => $newBalance <= 0 ? 'paid' : 'partial',
-                'paid_at' => $newBalance <= 0 ? $paidAt : null,
-                'paid_date' => $newBalance <= 0 ? substr($paidAt, 0, 10) : null,
-                'updated_at' => now(),
-            ]));
-
-            if ($creditToNextInstallments > 0) {
-                $this->applyInstallmentCreditToFutureBalances(
-                    $schedules->slice($index + 1)->values(),
-                    $creditToNextInstallments
-                );
-            }
-
-            break;
-        }
-    }
-
-    protected function applyInstallmentCreditToFutureBalances($schedules, float $credit): void
-    {
-        $remainingCredit = round($credit, 2);
-
-        foreach ($schedules as $schedule) {
-            if ($remainingCredit <= 0) {
-                break;
-            }
-
-            $status = strtolower((string) ($schedule->status ?? ''));
-            if (in_array($status, ['paid', 'completed', 'pay off', 'pay_off', 'payoff'], true)) {
-                continue;
-            }
-
-            $balance = (float) ($schedule->balance_amount ?? $schedule->amount_balance ?? $schedule->schedule_amount ?? $schedule->amount_due ?? 0);
-            if ($balance <= 0) {
-                continue;
-            }
-
-            $newBalance = max(0, round($balance - $remainingCredit, 2));
-            $remainingCredit = max(0, round($remainingCredit - $balance, 2));
-
-            DB::connection('mysql_loan')->table('loan_payment_schedules')->where('id', $schedule->id)->update($this->loanSafeColumns('loan_payment_schedules', [
-                'amount_balance' => $newBalance,
-                'balance_amount' => $newBalance,
-                'status' => $newBalance <= 0 ? 'paid' : ($status === 'partial' ? 'partial' : 'unpaid'),
+            DB::connection('mysql_loan')->table('loan_payments')->where('id', $paymentId)->update($this->loanSafeColumns('loan_payments', [
+                'principal_paid' => $pPart,
+                'interest_paid' => $iPart,
+                'penalty_amount' => $penPart,
                 'updated_at' => now(),
             ]));
         }
     }
 
-    protected function refreshLoanPaymentTotals(int $loan, float $amount): void
+    protected function applyLoanPaymentToSchedules(int $loan, float $amount, string $paidAt, ?int $selectedScheduleId = null): array
     {
-        $loanRow = DB::connection('mysql_loan')->table('loans')->where('id', $loan)->first();
-        if (! $loanRow) {
-            return;
-        }
+        return app(\Modules\LoanManagement\Services\LoanScheduleAllocationService::class)
+            ->allocatePaymentToSchedules($loan, $amount, $paidAt, $selectedScheduleId);
+    }
 
-        $paymentAmountColumn = 'total_paid_base';
-        if ($this->loanTableHasCol('loan_payments', 'total_paid_base')) {
-            $paymentAmountColumn = 'total_paid_base';
-        } elseif ($this->loanTableHasCol('loan_payments', 'total_paid')) {
-            $paymentAmountColumn = 'total_paid';
-        } elseif ($this->loanTableHasCol('loan_payments', 'amount')) {
-            $paymentAmountColumn = 'amount';
-        }
-
-        $newPaidAmount = (float) DB::connection('mysql_loan')
-            ->table('loan_payments')
-            ->where('loan_id', $loan)
-            ->sum($paymentAmountColumn);
-
-        $scheduleBalance = 0.0;
-        $hasScheduleBalance = false;
-        if ($this->loanTableExists('loan_payment_schedules')) {
-            $scheduleBalanceQuery = DB::connection('mysql_loan')->table('loan_payment_schedules')->where('loan_id', $loan);
-            $this->excludeDeletedLoanRows($scheduleBalanceQuery, 'loan_payment_schedules');
-
-            if ($this->loanTableHasCol('loan_payment_schedules', 'balance_amount')) {
-                $scheduleBalance = (float) $scheduleBalanceQuery->sum('balance_amount');
-                $hasScheduleBalance = true;
-            } elseif ($this->loanTableHasCol('loan_payment_schedules', 'amount_balance')) {
-                $scheduleBalance = (float) $scheduleBalanceQuery->sum('amount_balance');
-                $hasScheduleBalance = true;
-            }
-        }
-
-        if ($hasScheduleBalance) {
-            $newBalanceAmount = $scheduleBalance;
-        } else {
-            $principal = (float) ($loanRow->principal_amount ?? $loanRow->total_payable_amount ?? 0);
-            $newBalanceAmount = max(0, $principal - $newPaidAmount);
-        }
-
-        DB::connection('mysql_loan')->table('loans')->where('id', $loan)->update($this->loanSafeColumns('loans', [
-            'paid_amount' => $newPaidAmount,
-            'balance_amount' => $newBalanceAmount,
-            'status' => $newBalanceAmount <= 0 ? 'completed' : ($loanRow->status ?? 'active'),
-            'updated_at' => now(),
-        ]));
+    protected function refreshLoanPaymentTotals(int $loan, float $amount = 0): void
+    {
+        app(\Modules\LoanManagement\Services\LoanScheduleAllocationService::class)->refreshLoanTotals($loan);
     }
 
     protected function refreshLoanBalanceFromSchedules(int $loan): void
@@ -6105,7 +6048,7 @@ class LoanInstallmentListController extends Controller
     public function changeStatus(Request $request, int $loan)
     {
         $payload = $request->validate([
-            'status' => 'required|in:draft,pending,approved,active,completed,rejected,cancelled,defaulted',
+            'status' => 'required|in:draft,pending,approved,active,completed,rejected,cancelled,defaulted,written_off,closed',
         ]);
 
         abort_if(! $this->loanTableExists('loans'), 404);
@@ -6262,11 +6205,13 @@ class LoanInstallmentListController extends Controller
         $settlementAmount = (float) $payload['settlement_amount'];
         abort_unless($this->loanTableExists('loan_payments') && $this->loanTableExists('loan_payment_schedules'), 409, 'Payment and schedule records are required for settlement.');
         $receiptNo = 'STMT-'.date('YmdHis').'-'.$loan;
+        $paymentTypes = $this->ultimatePosPaymentTypes($loanRow);
+        $methodName = $this->paymentMethodName($payload['payment_method'], $paymentTypes);
 
-        DB::connection('mysql_loan')->transaction(function () use ($loan, $loanRow, $payload, $settlementAmount, $receiptNo) {
+        DB::connection('mysql_loan')->transaction(function () use ($loan, $loanRow, $payload, $settlementAmount, $receiptNo, $methodName) {
             $loanRow = DB::connection('mysql_loan')->table('loans')->where('id', $loan)->lockForUpdate()->first();
             abort_if(! $loanRow || ! empty($loanRow->deleted_at), 404);
-            abort_if(in_array($loanRow->status, ['completed', 'closed', 'cancelled', 'rejected', 'draft', 'pending'], true), 422, 'This loan cannot be settled in its current status.');
+            abort_if(in_array($loanRow->status, ['completed', 'closed', 'cancelled', 'rejected', 'draft', 'pending', 'written_off'], true), 422, 'This loan cannot be settled in its current status.');
             $schedules = DB::connection('mysql_loan')->table('loan_payment_schedules')->where('loan_id', $loan)->whereNull('deleted_at')->lockForUpdate()->get();
             $outstanding = round($schedules->sum(fn ($schedule) => (float) ($schedule->balance_amount ?? $schedule->amount_balance ?? 0)), 2);
             $discount = round((float) ($payload['interest_discount'] ?? 0), 2);
@@ -6274,55 +6219,82 @@ class LoanInstallmentListController extends Controller
                 (float) ($schedule->interest_due ?? 0),
                 max(0, (float) ($schedule->balance_amount ?? $schedule->amount_balance ?? 0) - (float) ($schedule->penalty_due ?? 0))
             )), 2);
+            $accruedPenalty = round($schedules->sum(fn ($schedule) => min(
+                (float) ($schedule->penalty_due ?? 0),
+                (float) ($schedule->balance_amount ?? $schedule->amount_balance ?? 0)
+            )), 2);
+            $principalPaid = max(0.0, round($outstanding - $unpaidInterest - $accruedPenalty, 2));
+            $interestPaid = max(0.0, round($unpaidInterest - $discount, 2));
             abort_if($outstanding <= 0 || $discount > $unpaidInterest + 0.005, 422, 'The interest rebate exceeds unpaid interest or the loan has no outstanding balance.');
             $fee = round((float) ($payload['prepayment_fee'] ?? 0), 2);
             $required = round($outstanding - $discount + $fee, 2);
             abort_if(abs(round($settlementAmount, 2) - $required) > 0.005, 422, 'Settlement payment must equal '.$required.' after the interest rebate and prepayment fee.');
+
+            $paidAt = $payload['paid_date'] . ' ' . date('H:i:s');
             if ($this->loanTableExists('loan_payments')) {
-                $cols = $this->loanTableColumns('loan_payments');
-                $paymentRow = [
+                $paymentRow = $this->loanSafeColumns('loan_payments', [
                     'loan_id' => $loan,
                     'customer_id' => $loanRow->customer_id ?? null,
+                    'loan_number_snapshot' => $loanRow->loan_number ?? null,
+                    'customer_name_snapshot' => $loanRow->customer_name_snapshot ?? null,
+                    'payment_number' => $this->generateUniquePaymentNumber($loan),
                     'payment_ref_no' => $receiptNo,
+                    'receipt_number' => $receiptNo,
+                    'payment_type' => 'payoff',
                     'amount' => $settlementAmount,
                     'total_paid' => $settlementAmount,
                     'total_paid_base' => $settlementAmount,
+                    'principal_paid' => $principalPaid,
+                    'interest_paid' => $interestPaid,
+                    'penalty_amount' => $accruedPenalty,
+                    'discount_amount' => $discount,
+                    'fee_amount' => $fee,
                     'channel' => $payload['payment_method'],
-                    'discount_amount' => (float) ($payload['interest_discount'] ?? 0),
-                    'paid_at' => $payload['paid_date'] . ' ' . date('H:i:s'),
+                    'payment_method_snapshot' => $methodName,
+                    'paid_at' => $paidAt,
+                    'paid_date' => $payload['paid_date'],
+                    'payment_date' => $payload['paid_date'],
+                    'received_by' => auth()->id(),
+                    'received_by_name_snapshot' => auth()->user()->name ?? 'Officer',
                     'status' => 'confirmed',
                     'note' => 'Early Payoff & Full Settlement. Prepayment fee: '.$fee.'. ' . ($payload['note'] ?? ''),
                     'created_at' => now(),
                     'updated_at' => now(),
-                ];
+                ]);
 
-                if (in_array('receipt_number', $cols, true)) {
-                    $paymentRow['receipt_number'] = $receiptNo;
-                }
-                if (in_array('payment_type', $cols, true)) {
-                    $paymentRow['payment_type'] = 'payoff';
-                }
-                if (in_array('received_by', $cols, true)) {
-                    $paymentRow['received_by'] = auth()->id();
-                }
-                if (in_array('received_by_name_snapshot', $cols, true)) {
-                    $paymentRow['received_by_name_snapshot'] = auth()->user()->name ?? 'Officer';
-                }
+                $paymentId = (int) DB::connection('mysql_loan')->table('loan_payments')->insertGetId($paymentRow);
 
-                DB::connection('mysql_loan')->table('loan_payments')->insert(array_intersect_key($paymentRow, array_flip($cols)));
+                if ($this->loanTableExists('loan_payment_details')) {
+                    DB::connection('mysql_loan')->table('loan_payment_details')->insert($this->loanSafeColumns('loan_payment_details', [
+                        'payment_id' => $paymentId,
+                        'payment_method_snapshot' => $methodName,
+                        'method' => $payload['payment_method'],
+                        'currency' => $loanRow->currency ?? 'USD',
+                        'amount' => $settlementAmount,
+                        'exchange_rate' => 1,
+                        'amount_base' => $settlementAmount,
+                        'reference_number' => $receiptNo,
+                        'note' => 'Early settlement',
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]));
+                }
             }
 
-            $this->applySettlementToSchedules($schedules, $discount, $payload['paid_date'].' '.now()->format('H:i:s'));
+            $this->applySettlementToSchedules($schedules, $discount, $paidAt);
 
             DB::connection('mysql_loan')->table('loans')->where('id', $loan)->update($this->loanSafeColumns('loans', [
                 'status' => 'completed',
+                'collection_status' => 'closed',
+                'days_past_due' => 0,
                 'balance_amount' => 0,
-                'paid_amount' => round((float) ($loanRow->paid_amount ?? 0) + $settlementAmount, 2),
                 'discount_amount' => round((float) ($loanRow->discount_amount ?? 0) + $discount, 2),
                 'total_amount' => round((float) ($loanRow->total_amount ?? 0) - $discount + $fee, 2),
                 'total_payable_amount' => round((float) ($loanRow->total_payable_amount ?? $loanRow->total_amount ?? 0) - $discount + $fee, 2),
                 'updated_at' => now(),
             ]));
+
+            app(\Modules\LoanManagement\Services\LoanScheduleAllocationService::class)->refreshLoanTotals($loan);
 
             if ($this->loanTableExists('loan_status_logs')) {
                 $cols = $this->loanTableColumns('loan_status_logs');
@@ -6368,14 +6340,16 @@ class LoanInstallmentListController extends Controller
     protected function applySettlementToSchedules($schedules, float $discount, string $paidAt): void
     {
         $remainingDiscount = $discount;
+        $paidDateOnly = substr($paidAt, 0, 10);
         foreach ($schedules as $schedule) {
             $balance = (float) ($schedule->balance_amount ?? $schedule->amount_balance ?? 0);
             if ($balance <= 0) {
                 continue;
             }
             $rebate = min($remainingDiscount, (float) ($schedule->interest_due ?? 0), max(0, $balance - (float) ($schedule->penalty_due ?? 0)));
-            $remainingDiscount = round($remainingDiscount - $rebate, 2);
-            $paid = round((float) ($schedule->paid_amount ?? $schedule->amount_paid ?? 0) + $balance - $rebate, 2);
+            $remainingDiscount = max(0, round($remainingDiscount - $rebate, 2));
+            $paidNow = max(0, round($balance - $rebate, 2));
+            $paid = round((float) ($schedule->paid_amount ?? $schedule->amount_paid ?? 0) + $paidNow, 2);
             DB::connection('mysql_loan')->table('loan_payment_schedules')->where('id', $schedule->id)
                 ->update($this->loanSafeColumns('loan_payment_schedules', [
                     'status' => 'paid',
@@ -6385,12 +6359,198 @@ class LoanInstallmentListController extends Controller
                     'paid_amount' => $paid,
                     'paid_value' => $paid,
                     'discount_amount' => round((float) ($schedule->discount_amount ?? 0) + $rebate, 2),
-                    'amount_due' => round((float) $schedule->amount_due - $rebate, 2),
-                    'schedule_amount' => round((float) $schedule->amount_due - $rebate, 2),
                     'paid_at' => $paidAt,
+                    'paid_date' => $paidDateOnly,
                     'updated_at' => now(),
                 ]));
         }
+    }
+
+    public function writeOffModal(int $loan)
+    {
+        $this->authorizeFinancialAction(['loan_management.collection.writeoff', 'loan_management.approve', 'loan_management.loans.approve']);
+        abort_if(! $this->loanTableExists('loans'), 404);
+        $loanRow = DB::connection('mysql_loan')->table('loans')->where('id', $loan)->first();
+        abort_if(! $loanRow, 404);
+
+        $schedules = Schema::connection('mysql_loan')->hasTable('loan_payment_schedules')
+            ? DB::connection('mysql_loan')->table('loan_payment_schedules')
+                ->where('loan_id', $loan)
+                ->whereNotIn('status', ['paid', 'pay off', 'written_off'])
+                ->whereNull('deleted_at')
+                ->get()
+            : collect();
+
+        $penaltyBalance = round((float) $schedules->sum(fn ($s) => min((float) ($s->penalty_due ?? 0), (float) ($s->balance_amount ?? $s->amount_balance ?? 0))), 2);
+        $interestBalance = round((float) $schedules->sum(fn ($s) => min((float) ($s->interest_due ?? 0), max(0, (float) ($s->balance_amount ?? $s->amount_balance ?? 0) - (float) ($s->penalty_due ?? 0)))), 2);
+        $totalOutstanding = round((float) $schedules->sum(fn ($s) => (float) ($s->balance_amount ?? $s->amount_balance ?? 0)), 2);
+        if ($totalOutstanding <= 0) {
+            $totalOutstanding = max(0.0, (float) ($loanRow->balance_amount ?? 0));
+        }
+        $principalBalance = max(0.0, round($totalOutstanding - $interestBalance - $penaltyBalance, 2));
+
+        $paymentTypes = $this->ultimatePosPaymentTypes($loanRow);
+        $defaultPaymentMethod = array_key_exists('cash', $paymentTypes) ? 'cash' : (array_key_first($paymentTypes) ?? 'cash');
+
+        return view('loanmanagement::loans.partials.writeoff_modal', compact(
+            'loanRow',
+            'principalBalance',
+            'interestBalance',
+            'penaltyBalance',
+            'totalOutstanding',
+            'paymentTypes',
+            'defaultPaymentMethod'
+        ));
+    }
+
+    public function processWriteOff(Request $request, int $loan)
+    {
+        $this->authorizeFinancialAction(['loan_management.collection.writeoff', 'loan_management.approve', 'loan_management.loans.approve']);
+        $payload = $request->validate([
+            'recovery_amount' => 'nullable|numeric|min:0',
+            'payment_method' => 'nullable|string|max:50',
+            'write_off_date' => 'required|date',
+            'write_off_reason' => 'required|string|max:2000',
+            'blacklist_customer' => 'nullable|boolean',
+        ]);
+
+        abort_if(! $this->loanTableExists('loans'), 404);
+        $loanRow = DB::connection('mysql_loan')->table('loans')->where('id', $loan)->first();
+        abort_if(! $loanRow, 404);
+
+        $recoveryAmount = round((float) ($payload['recovery_amount'] ?? 0), 2);
+        $methodKey = trim((string) ($payload['payment_method'] ?? 'cash')) ?: 'cash';
+        $paymentTypes = $this->ultimatePosPaymentTypes($loanRow);
+        $methodName = $this->paymentMethodName($methodKey, $paymentTypes);
+        $writeOffAt = $payload['write_off_date'] . ' ' . date('H:i:s');
+
+        DB::connection('mysql_loan')->transaction(function () use ($loan, $payload, $recoveryAmount, $methodKey, $methodName, $writeOffAt) {
+            $loanRow = DB::connection('mysql_loan')->table('loans')->where('id', $loan)->lockForUpdate()->first();
+            abort_if(! $loanRow || ! empty($loanRow->deleted_at), 404);
+            abort_if(in_array(strtolower((string) $loanRow->status), ['completed', 'closed', 'written_off', 'cancelled'], true), 422, 'Loan is already closed or written off.');
+
+            $allocationService = app(\Modules\LoanManagement\Services\LoanScheduleAllocationService::class);
+            if ($recoveryAmount > 0 && $this->loanTableExists('loan_payments')) {
+                $alloc = $allocationService->allocatePaymentToSchedules($loan, $recoveryAmount, $writeOffAt);
+                $recNo = 'REC-WO-' . date('YmdHis') . '-' . $loan;
+                $pmtId = (int) DB::connection('mysql_loan')->table('loan_payments')->insertGetId($this->loanSafeColumns('loan_payments', [
+                    'loan_id' => $loan,
+                    'customer_id' => $loanRow->customer_id ?? null,
+                    'loan_number_snapshot' => $loanRow->loan_number ?? null,
+                    'customer_name_snapshot' => $loanRow->customer_name_snapshot ?? null,
+                    'payment_number' => $this->generateUniquePaymentNumber($loan),
+                    'payment_ref_no' => $recNo,
+                    'receipt_number' => $recNo,
+                    'payment_type' => 'recovery',
+                    'amount' => $recoveryAmount,
+                    'total_paid' => $recoveryAmount,
+                    'total_paid_base' => $recoveryAmount,
+                    'principal_paid' => $alloc['principal_paid'] ?? 0,
+                    'interest_paid' => $alloc['interest_paid'] ?? 0,
+                    'penalty_amount' => $alloc['penalty_amount'] ?? 0,
+                    'channel' => $methodKey,
+                    'payment_method_snapshot' => $methodName,
+                    'paid_at' => $writeOffAt,
+                    'paid_date' => $payload['write_off_date'],
+                    'payment_date' => $payload['write_off_date'],
+                    'received_by' => auth()->id(),
+                    'received_by_name_snapshot' => auth()->user()->name ?? 'Officer',
+                    'status' => 'confirmed',
+                    'note' => 'Partial recovery before write-off: ' . $payload['write_off_reason'],
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]));
+
+                if ($this->loanTableExists('loan_payment_details')) {
+                    DB::connection('mysql_loan')->table('loan_payment_details')->insert($this->loanSafeColumns('loan_payment_details', [
+                        'payment_id' => $pmtId,
+                        'payment_method_snapshot' => $methodName,
+                        'method' => $methodKey,
+                        'currency' => $loanRow->currency ?? 'USD',
+                        'amount' => $recoveryAmount,
+                        'exchange_rate' => 1,
+                        'amount_base' => $recoveryAmount,
+                        'reference_number' => $recNo,
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]));
+                }
+            }
+
+            $openSchedules = $this->loanTableExists('loan_payment_schedules')
+                ? DB::connection('mysql_loan')->table('loan_payment_schedules')
+                    ->where('loan_id', $loan)
+                    ->whereNotIn('status', ['paid', 'pay off', 'written_off'])
+                    ->whereNull('deleted_at')
+                    ->lockForUpdate()
+                    ->get()
+                : collect();
+
+            $woPenalty = round((float) $openSchedules->sum(fn ($s) => min((float) ($s->penalty_due ?? 0), (float) ($s->balance_amount ?? $s->amount_balance ?? 0))), 2);
+            $woInterest = round((float) $openSchedules->sum(fn ($s) => min((float) ($s->interest_due ?? 0), max(0, (float) ($s->balance_amount ?? $s->amount_balance ?? 0) - (float) ($s->penalty_due ?? 0)))), 2);
+            $woTotal = round((float) $openSchedules->sum(fn ($s) => (float) ($s->balance_amount ?? $s->amount_balance ?? 0)), 2);
+            if ($woTotal <= 0 && $openSchedules->isEmpty()) {
+                $woTotal = max(0.0, round((float) ($loanRow->balance_amount ?? 0) - $recoveryAmount, 2));
+            }
+            $woPrincipal = max(0.0, round($woTotal - $woInterest - $woPenalty, 2));
+
+            foreach ($openSchedules as $s) {
+                DB::connection('mysql_loan')->table('loan_payment_schedules')->where('id', $s->id)->update($this->loanSafeColumns('loan_payment_schedules', [
+                    'status' => 'written_off',
+                    'amount_balance' => 0,
+                    'balance_amount' => 0,
+                    'updated_at' => now(),
+                ]));
+            }
+
+            $loanUpdate = [
+                'status' => 'written_off',
+                'collection_status' => 'written_off',
+                'balance_amount' => 0,
+                'next_due_amount' => 0,
+                'written_off_at' => $writeOffAt,
+                'written_off_by' => auth()->id(),
+                'write_off_amount' => $woTotal,
+                'write_off_principal' => $woPrincipal,
+                'write_off_interest' => $woInterest,
+                'write_off_penalty' => $woPenalty,
+                'write_off_reason' => $payload['write_off_reason'],
+                'updated_at' => now(),
+            ];
+
+            if (! empty($payload['blacklist_customer']) && ! empty($loanRow->customer_id) && $this->loanTableExists('loan_customers')) {
+                $loanUpdate['blacklisted_at'] = $writeOffAt;
+                DB::connection('mysql_loan')->table('loan_customers')->where('id', (int) $loanRow->customer_id)->update($this->loanSafeColumns('loan_customers', [
+                    'blacklist_status' => 1,
+                    'blacklist_reason' => 'Write-off (' . ($loanRow->loan_number ?? ('#' . $loan)) . '): ' . $payload['write_off_reason'],
+                    'blacklist_date' => now(),
+                    'blacklist_by' => auth()->id(),
+                    'updated_at' => now(),
+                ]));
+            }
+
+            DB::connection('mysql_loan')->table('loans')->where('id', $loan)->update($this->loanSafeColumns('loans', $loanUpdate));
+            $allocationService->refreshLoanTotals($loan);
+
+            if ($this->loanTableExists('loan_status_logs')) {
+                DB::connection('mysql_loan')->table('loan_status_logs')->insert($this->loanSafeColumns('loan_status_logs', [
+                    'loan_id' => $loan,
+                    'status' => 'written_off',
+                    'from_status' => $loanRow->status,
+                    'to_status' => 'written_off',
+                    'changed_by' => auth()->id(),
+                    'note' => 'Written off (Close at Loss: $' . number_format($woTotal, 2) . '). Reason: ' . $payload['write_off_reason'],
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]));
+            }
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Loan written off and closed at loss.',
+            'redirect_url' => route('loan-management.loans.view', $loan),
+        ]);
     }
 
     public function rescheduleModal(int $loan)
@@ -6594,13 +6754,23 @@ class LoanInstallmentListController extends Controller
                 'collection_status' => 'ptp',
                 'last_contact_at' => now(),
                 'last_contact_result' => 'promise_to_pay',
+                'contact_attempt_count' => ((int) ($row->contact_attempt_count ?? 0)) + 1,
                 'updated_at' => now(),
             ]));
-            if ($this->loanTableExists('loan_collection_follow_ups')) {
-                DB::connection('mysql_loan')->table('loan_collection_follow_ups')->insert($this->loanSafeColumns('loan_collection_follow_ups', [
-                    'loan_id' => $loan, 'user_id' => auth()->id(), 'status' => 'promise_to_pay',
-                    'promised_at' => $payload['ptp_date'], 'promised_amount' => $payload['ptp_amount'],
-                    'note' => $payload['note'] ?? 'Promise to Pay logged', 'created_at' => now(), 'updated_at' => now(),
+
+            if ($this->loanTableExists('loan_customer_followups')) {
+                $staffName = trim((string) ((auth()->user()->first_name ?? '') . ' ' . (auth()->user()->last_name ?? ''))) ?: (auth()->user()->username ?? null);
+                DB::connection('mysql_loan')->table('loan_customer_followups')->insert($this->loanSafeColumns('loan_customer_followups', [
+                    'customer_id' => (int) ($row->customer_id ?? 0),
+                    'loan_id' => $loan,
+                    'follow_up_date' => $payload['ptp_date'],
+                    'follow_up_type' => 'promise_to_pay',
+                    'status' => 'pending',
+                    'assigned_staff_id' => auth()->id(),
+                    'assigned_staff_name_snapshot' => $staffName,
+                    'note' => trim('PTP $' . number_format((float) $payload['ptp_amount'], 2) . ' on ' . $payload['ptp_date'] . ($payload['note'] ? ' — ' . $payload['note'] : '')),
+                    'created_at' => now(),
+                    'updated_at' => now(),
                 ]));
             }
         });

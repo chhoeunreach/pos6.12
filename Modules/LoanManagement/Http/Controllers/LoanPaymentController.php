@@ -608,65 +608,37 @@ class LoanPaymentController extends Controller
         $due = (float) ($schedule->schedule_amount ?? $schedule->amount_due ?? 0);
         if ($due <= 0) {
             $due = (float) ($schedule->principal_amount ?? $schedule->principal_due ?? 0)
-                + (float) ($schedule->interest_amount ?? $schedule->interest_due ?? 0);
+                + (float) ($schedule->interest_amount ?? $schedule->interest_due ?? 0)
+                + (float) ($schedule->penalty_due ?? 0);
         }
+        $discount = max(0.0, (float) ($schedule->discount_amount ?? 0));
+        $effectiveDue = max(0.0, round($due - $discount, 2));
         $oldPaid = (float) ($schedule->paid_amount ?? $schedule->amount_paid ?? 0);
-        $newPaid = max(0, $oldPaid + $diff);
-        $newBalance = max(0, $due - $newPaid);
+        $newPaid = max(0, round($oldPaid + $diff, 2));
+        $newBalance = max(0, round($effectiveDue - $newPaid, 2));
         if ($newBalance > 0 && $newBalance <= 0.02) {
             $newBalance = 0.0;
-            $newPaid = $due;
+            $newPaid = $effectiveDue;
         }
+
+        $isPastDue = ! empty($schedule->due_date) && $schedule->due_date < date('Y-m-d');
+        $status = $newBalance <= 0 ? 'paid' : ($newPaid > 0 ? 'partial' : ($isPastDue ? 'overdue' : 'pending'));
 
         DB::connection($this->connection)->table('loan_payment_schedules')->where('id', $scheduleId)->update($this->safeColumns('loan_payment_schedules', [
             'paid_amount' => $newPaid,
             'amount_paid' => $newPaid,
             'balance_amount' => $newBalance,
             'amount_balance' => $newBalance,
-            'status' => $newBalance <= 0 ? 'paid' : ($newPaid > 0 ? 'partial' : 'pending'),
+            'status' => $status,
             'paid_at' => $newBalance <= 0 ? $paidAt : null,
+            'paid_date' => $newBalance <= 0 ? substr($paidAt, 0, 10) : null,
             'updated_at' => now(),
         ]));
     }
 
     protected function refreshLoanTotals(int $loanId): void
     {
-        $loan = DB::connection($this->connection)->table('loans')->where('id', $loanId)->first();
-        if (! $loan) {
-            return;
-        }
-
-        $amountColumn = $this->paymentAmountColumn();
-        $paymentQuery = DB::connection($this->connection)->table('loan_payments')->where('loan_id', $loanId);
-        if ($this->hasColumn('loan_payments', 'status')) {
-            $paymentQuery->whereRaw('LOWER(COALESCE(status, "")) NOT IN ("cancelled", "canceled", "failed", "void", "deleted", "rejected")');
-        }
-        if ($this->hasColumn('loan_payments', 'deleted_at')) {
-            $paymentQuery->whereNull('deleted_at');
-        }
-        $paid = (float) (clone $paymentQuery)->sum($amountColumn);
-        $balance = null;
-        if (Schema::connection($this->connection)->hasTable('loan_payment_schedules')) {
-            if ($this->hasColumn('loan_payment_schedules', 'balance_amount')) {
-                $balance = (float) DB::connection($this->connection)->table('loan_payment_schedules')->where('loan_id', $loanId)->sum('balance_amount');
-            } elseif ($this->hasColumn('loan_payment_schedules', 'amount_balance')) {
-                $balance = (float) DB::connection($this->connection)->table('loan_payment_schedules')->where('loan_id', $loanId)->sum('amount_balance');
-            }
-        }
-
-        if ($balance === null) {
-            $principal = (float) ($loan->principal_amount ?? $loan->total_payable_amount ?? 0);
-            $balance = max(0, $principal - $paid);
-        }
-
-        DB::connection($this->connection)->table('loans')->where('id', $loanId)->update($this->safeColumns('loans', [
-            'paid_amount' => $paid,
-            'balance_amount' => $balance,
-            'last_payment_amount' => $paid > 0 ? $this->lastPaymentAmount($loanId) : null,
-            'last_payment_date' => $paid > 0 ? $this->lastPaymentDate($loanId) : null,
-            'status' => $balance <= 0 ? 'completed' : (in_array($loan->status, ['completed', 'closed'], true) ? 'active' : ($loan->status ?? 'active')),
-            'updated_at' => now(),
-        ]));
+        app(\Modules\LoanManagement\Services\LoanScheduleAllocationService::class)->refreshLoanTotals($loanId);
     }
 
     protected function lastPaymentAmount(int $loanId): ?float

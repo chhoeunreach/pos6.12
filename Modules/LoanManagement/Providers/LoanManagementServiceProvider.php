@@ -45,15 +45,20 @@ class LoanManagementServiceProvider extends ServiceProvider
             ]);
 
             $this->app->booted(function () {
-                if (\Module::find('Social')?->isEnabled()) {
-                    return;
-                }
-
                 try {
                     $schedule = $this->app->make(Schedule::class);
-                    $schedule->command('loan-feed:flush-views')
-                        ->everyMinute()
+                    $schedule->command('loan-management:accrue-penalties')
+                        ->dailyAt('00:15')
                         ->withoutOverlapping();
+                    $schedule->command('loan-management:collection-automation')
+                        ->dailyAt('00:30')
+                        ->withoutOverlapping();
+
+                    if (! \Module::find('Social')?->isEnabled()) {
+                        $schedule->command('loan-feed:flush-views')
+                            ->everyMinute()
+                            ->withoutOverlapping();
+                    }
                 } catch (\Throwable $e) {
                     // Scheduler unavailable in this host context.
                 }

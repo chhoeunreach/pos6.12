@@ -218,7 +218,19 @@ class DashboardController extends Controller
                     c.blacklist_by,
                     COUNT(DISTINCT l.id) as total_loans,
                     COALESCE(SUM(l.balance_amount), 0) as total_debt
-                ')->groupBy('c.id');
+                ')->groupBy(
+                    'c.id',
+                    'c.customer_code',
+                    'c.name',
+                    'c.khmer_name',
+                    'c.phone',
+                    'c.id_card_number',
+                    'c.address',
+                    'c.blacklist_status',
+                    'c.blacklist_reason',
+                    'c.blacklist_date',
+                    'c.blacklist_by'
+                );
             } else {
                 $query->selectRaw('
                     c.id,
@@ -509,6 +521,72 @@ class DashboardController extends Controller
             'visits' => $visits,
             'collectors' => $this->collectionVisitCollectors(),
             'results' => $this->collectionVisitResults(),
+        ]);
+    }
+
+    public function sendOverdueTelegramReminders(Request $request)
+    {
+        $this->allow('loan_management.overdue.view');
+        $settings = \Modules\LoanManagement\Services\BusinessSettingsService::get();
+        $botToken = trim((string) ($settings['telegram_bot_token'] ?? ''));
+
+        if ($botToken === '') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Telegram bot token is not configured in Loan Management Settings.',
+            ], 422);
+        }
+
+        if (! Schema::connection('mysql_loan')->hasTable('loans') || ! Schema::connection('mysql_loan')->hasTable('loan_customers')) {
+            return response()->json(['success' => false, 'message' => 'Loan tables unavailable.'], 404);
+        }
+
+        $today = Carbon::today()->toDateString();
+        $rows = DB::connection('mysql_loan')->table('loans as l')
+            ->join('loan_customers as c', 'c.id', '=', 'l.customer_id')
+            ->whereNull('l.deleted_at')
+            ->whereNotIn('l.status', ['completed', 'closed', 'cancelled', 'written_off', 'rejected'])
+            ->where('l.balance_amount', '>', 0)
+            ->whereNotNull('c.telegram_chat_id')
+            ->where('c.telegram_chat_id', '!=', '')
+            ->whereExists(function ($q) use ($today) {
+                $q->select(DB::raw(1))
+                    ->from('loan_payment_schedules as s')
+                    ->whereColumn('s.loan_id', 'l.id')
+                    ->whereNull('s.deleted_at')
+                    ->whereIn('s.status', \Modules\LoanManagement\Services\LoanScheduleAllocationService::OPEN_SCHEDULE_STATUSES)
+                    ->whereDate('s.due_date', '<=', $today);
+            })
+            ->select('l.id', 'l.loan_number', 'l.balance_amount', 'l.next_due_amount', 'l.next_due_date', 'c.name', 'c.khmer_name', 'c.telegram_chat_id')
+            ->limit(100)
+            ->get();
+
+        $sent = 0;
+        $failed = 0;
+        foreach ($rows as $r) {
+            $custName = trim((string) ($r->khmer_name ?: $r->name ?: 'Customer'));
+            $dueAmt = number_format((float) ($r->next_due_amount ?: $r->balance_amount ?: 0), 2);
+            $text = "📢 សួស្តី {$custName},\nសូមរំលឹកការបង់ប្រាក់រំលស់ #{$r->loan_number}\n💵 ទឹកប្រាក់ត្រូវបង់៖ \${$dueAmt}\n📅 កាលបរិច្ឆេទ៖ " . ($r->next_due_date ?: $today) . "\nសូមអរគុណ!";
+            try {
+                $resp = \Illuminate\Support\Facades\Http::timeout(8)->post("https://api.telegram.org/bot{$botToken}/sendMessage", [
+                    'chat_id' => $r->telegram_chat_id,
+                    'text' => $text,
+                ]);
+                if ($resp->successful()) {
+                    $sent++;
+                } else {
+                    $failed++;
+                }
+            } catch (\Throwable $e) {
+                $failed++;
+            }
+        }
+
+        return response()->json([
+            'success' => true,
+            'sent' => $sent,
+            'failed' => $failed,
+            'message' => "Sent {$sent} Telegram reminder(s)" . ($failed > 0 ? " ({$failed} failed)" : '.') ,
         ]);
     }
 
@@ -3672,11 +3750,16 @@ class DashboardController extends Controller
                 continue;
             }
             $rows[$year]['payment_count'] = (int) ($row->payment_count ?? 0);
+            if (! empty($row->paying_customer_count)) {
+                $rows[$year]['paid_customer_count'] = (int) $row->paying_customer_count;
+            }
             $rows[$year]['collection_payment_total'] = (float) ($row->collection_payment_total ?? 0);
             $rows[$year]['deposit_payment_total'] = (float) ($row->deposit_payment_total ?? 0);
             $rows[$year]['payment_total'] = (float) ($row->payment_total ?? 0);
             $rows[$year]['penalty_total'] = (float) ($row->penalty_total ?? 0);
             $rows[$year]['discount_total'] = (float) ($row->discount_total ?? 0);
+            $rows[$year]['principal_paid_total'] = (float) ($row->principal_paid_total ?? 0);
+            $rows[$year]['interest_paid_total'] = (float) ($row->interest_paid_total ?? 0);
         }
 
         return [
@@ -3738,9 +3821,16 @@ class DashboardController extends Controller
             }
 
             $rows[$key]['payment_count'] = (int) ($row->payment_count ?? 0);
+            if (! empty($row->paying_customer_count)) {
+                $rows[$key]['paid_customer_count'] = (int) $row->paying_customer_count;
+            }
             $rows[$key]['collection_payment_total'] = (float) ($row->collection_payment_total ?? 0);
             $rows[$key]['deposit_payment_total'] = (float) ($row->deposit_payment_total ?? 0);
             $rows[$key]['payment_total'] = (float) ($row->payment_total ?? 0);
+            $rows[$key]['penalty_total'] = (float) ($row->penalty_total ?? 0);
+            $rows[$key]['discount_total'] = (float) ($row->discount_total ?? 0);
+            $rows[$key]['principal_paid_total'] = (float) ($row->principal_paid_total ?? 0);
+            $rows[$key]['interest_paid_total'] = (float) ($row->interest_paid_total ?? 0);
         }
 
         $rows = array_filter($rows, fn ($row) => $this->periodicLoanSummaryRowHasData($row));
@@ -4030,16 +4120,21 @@ class DashboardController extends Controller
         }
 
         $amountExpr = $this->coalesceSql('loan_payments', 'p', ['total_paid_base', 'total_paid', 'amount_base', 'amount'], '0');
+        $principalPaidExpr = $this->coalesceSql('loan_payments', 'p', ['principal_paid'], '0');
+        $interestPaidExpr = $this->coalesceSql('loan_payments', 'p', ['interest_paid'], '0');
         $penaltyExpr = $this->coalesceSql('loan_payments', 'p', ['penalty_amount'], '0');
         $discountExpr = $this->coalesceSql('loan_payments', 'p', ['discount_amount'], '0');
         $typeExpr = in_array('payment_type', $columns, true) ? 'LOWER(COALESCE(p.payment_type, ""))' : '""';
-        $collectionCase = 'CASE WHEN '.$typeExpr.' = "monthly" OR ('.$typeExpr.' = "" AND '.(in_array('schedule_id', $columns, true) ? 'p.schedule_id IS NOT NULL' : '0').') THEN '.$amountExpr.' ELSE 0 END';
+        $collectionCase = 'CASE WHEN '.$typeExpr.' IN ("monthly", "payoff", "recovery") OR ('.$typeExpr.' = "" AND '.(in_array('schedule_id', $columns, true) ? 'p.schedule_id IS NOT NULL' : '0').') THEN '.$amountExpr.' ELSE 0 END';
         $depositCase = 'CASE WHEN '.$typeExpr.' IN ("loan", "initial", "down_payment", "downpayment", "deposit") OR ('.$typeExpr.' = "" AND '.(in_array('schedule_id', $columns, true) ? 'p.schedule_id IS NULL' : '0').') THEN '.$amountExpr.' ELSE 0 END';
 
         $query = DB::connection('mysql_loan')->table('loan_payments as p')
             ->join('loans as l', 'l.id', '=', 'p.loan_id');
         $this->applyYearlyLoanFilters($query, $filters, 'l', 'loan_date', 'p', $dateColumn);
 
+        if (in_array('deleted_at', $columns, true)) {
+            $query->whereNull('p.deleted_at');
+        }
         if (in_array('status', $columns, true)) {
             $query->whereRaw('LOWER(COALESCE(p.status, "")) NOT IN ("cancelled", "canceled", "failed", "void", "deleted", "rejected")');
         }
@@ -4047,9 +4142,12 @@ class DashboardController extends Controller
         return $query
             ->selectRaw('YEAR(p.'.$dateColumn.') as report_year')
             ->selectRaw('COUNT(*) as payment_count')
+            ->selectRaw('COUNT(DISTINCT COALESCE(NULLIF(p.customer_id, 0), p.loan_id)) as paying_customer_count')
             ->selectRaw('SUM('.$collectionCase.') as collection_payment_total')
             ->selectRaw('SUM('.$depositCase.') as deposit_payment_total')
             ->selectRaw('SUM('.$amountExpr.') as payment_total')
+            ->selectRaw('SUM('.$principalPaidExpr.') as principal_paid_total')
+            ->selectRaw('SUM('.$interestPaidExpr.') as interest_paid_total')
             ->selectRaw('SUM('.$penaltyExpr.') as penalty_total')
             ->selectRaw('SUM('.$discountExpr.') as discount_total')
             ->groupByRaw('YEAR(p.'.$dateColumn.')')
@@ -4127,8 +4225,10 @@ class DashboardController extends Controller
 
         $amountExpr = $this->coalesceSql('loan_payments', 'p', ['total_paid_base', 'total_paid', 'amount_base', 'amount'], '0');
         $typeExpr = in_array('payment_type', $columns, true) ? 'LOWER(COALESCE(p.payment_type, ""))' : '""';
-        $collectionCase = 'CASE WHEN '.$typeExpr.' = "monthly" OR ('.$typeExpr.' = "" AND '.(in_array('schedule_id', $columns, true) ? 'p.schedule_id IS NOT NULL' : '0').') THEN '.$amountExpr.' ELSE 0 END';
+        $collectionCase = 'CASE WHEN '.$typeExpr.' IN ("monthly", "payoff", "recovery") OR ('.$typeExpr.' = "" AND '.(in_array('schedule_id', $columns, true) ? 'p.schedule_id IS NOT NULL' : '0').') THEN '.$amountExpr.' ELSE 0 END';
         $depositCase = 'CASE WHEN '.$typeExpr.' IN ("loan", "initial", "down_payment", "downpayment", "deposit") OR ('.$typeExpr.' = "" AND '.(in_array('schedule_id', $columns, true) ? 'p.schedule_id IS NULL' : '0').') THEN '.$amountExpr.' ELSE 0 END';
+        $principalPaidExpr = $this->coalesceSql('loan_payments', 'p', ['principal_paid'], '0');
+        $interestPaidExpr = $this->coalesceSql('loan_payments', 'p', ['interest_paid'], '0');
         $penaltyExpr = $this->coalesceSql('loan_payments', 'p', ['penalty_amount'], '0');
         $discountExpr = $this->coalesceSql('loan_payments', 'p', ['discount_amount'], '0');
 
@@ -4136,6 +4236,9 @@ class DashboardController extends Controller
             ->join('loans as l', 'l.id', '=', 'p.loan_id');
         $this->applyYearlyLoanFilters($query, $filters, 'l', 'loan_date', 'p', $dateColumn);
 
+        if (in_array('deleted_at', $columns, true)) {
+            $query->whereNull('p.deleted_at');
+        }
         if (in_array('status', $columns, true)) {
             $query->whereRaw('LOWER(COALESCE(p.status, "")) NOT IN ("cancelled", "canceled", "failed", "void", "deleted", "rejected")');
         }
@@ -4144,9 +4247,12 @@ class DashboardController extends Controller
             ->selectRaw('YEAR(p.'.$dateColumn.') as report_year')
             ->selectRaw('MONTH(p.'.$dateColumn.') as report_month')
             ->selectRaw('COUNT(*) as payment_count')
+            ->selectRaw('COUNT(DISTINCT COALESCE(NULLIF(p.customer_id, 0), p.loan_id)) as paying_customer_count')
             ->selectRaw('SUM('.$collectionCase.') as collection_payment_total')
             ->selectRaw('SUM('.$depositCase.') as deposit_payment_total')
             ->selectRaw('SUM('.$amountExpr.') as payment_total')
+            ->selectRaw('SUM('.$principalPaidExpr.') as principal_paid_total')
+            ->selectRaw('SUM('.$interestPaidExpr.') as interest_paid_total')
             ->selectRaw('SUM('.$penaltyExpr.') as penalty_total')
             ->selectRaw('SUM('.$discountExpr.') as discount_total')
             ->groupByRaw('YEAR(p.'.$dateColumn.'), MONTH(p.'.$dateColumn.')')
@@ -4257,8 +4363,12 @@ class DashboardController extends Controller
         }
 
         $amountExpr = $this->coalesceSql('loan_payments', 'p', ['total_paid_base', 'total_paid', 'amount_base', 'amount'], '0');
+        $principalPaidExpr = $this->coalesceSql('loan_payments', 'p', ['principal_paid'], '0');
+        $interestPaidExpr = $this->coalesceSql('loan_payments', 'p', ['interest_paid'], '0');
+        $penaltyExpr = $this->coalesceSql('loan_payments', 'p', ['penalty_amount'], '0');
+        $discountExpr = $this->coalesceSql('loan_payments', 'p', ['discount_amount'], '0');
         $typeExpr = in_array('payment_type', $columns, true) ? 'LOWER(COALESCE(p.payment_type, ""))' : '""';
-        $collectionCase = 'CASE WHEN '.$typeExpr.' = "monthly" OR ('.$typeExpr.' = "" AND '.(in_array('schedule_id', $columns, true) ? 'p.schedule_id IS NOT NULL' : '0').') THEN '.$amountExpr.' ELSE 0 END';
+        $collectionCase = 'CASE WHEN '.$typeExpr.' IN ("monthly", "payoff", "recovery") OR ('.$typeExpr.' = "" AND '.(in_array('schedule_id', $columns, true) ? 'p.schedule_id IS NOT NULL' : '0').') THEN '.$amountExpr.' ELSE 0 END';
         $depositCase = 'CASE WHEN '.$typeExpr.' IN ("loan", "initial", "down_payment", "downpayment", "deposit") OR ('.$typeExpr.' = "" AND '.(in_array('schedule_id', $columns, true) ? 'p.schedule_id IS NULL' : '0').') THEN '.$amountExpr.' ELSE 0 END';
         $periodExpr = $this->periodicReportSql('p', $dateColumn, $period);
 
@@ -4267,6 +4377,9 @@ class DashboardController extends Controller
         $loanDateColumn = $this->firstLoanReportColumn('loans', ['loan_date', 'created_at']) ?: 'id';
         $this->applyPeriodicLoanFilters($query, $filters, $period, 'l', $loanDateColumn, 'p', $dateColumn);
 
+        if (in_array('deleted_at', $columns, true)) {
+            $query->whereNull('p.deleted_at');
+        }
         if (in_array('status', $columns, true)) {
             $query->whereRaw('LOWER(COALESCE(p.status, "")) NOT IN ("cancelled", "canceled", "failed", "void", "deleted", "rejected")');
         }
@@ -4274,9 +4387,14 @@ class DashboardController extends Controller
         return $query
             ->selectRaw($periodExpr.' as report_key')
             ->selectRaw('COUNT(*) as payment_count')
+            ->selectRaw('COUNT(DISTINCT COALESCE(NULLIF(p.customer_id, 0), p.loan_id)) as paying_customer_count')
             ->selectRaw('SUM('.$collectionCase.') as collection_payment_total')
             ->selectRaw('SUM('.$depositCase.') as deposit_payment_total')
             ->selectRaw('SUM('.$amountExpr.') as payment_total')
+            ->selectRaw('SUM('.$principalPaidExpr.') as principal_paid_total')
+            ->selectRaw('SUM('.$interestPaidExpr.') as interest_paid_total')
+            ->selectRaw('SUM('.$penaltyExpr.') as penalty_total')
+            ->selectRaw('SUM('.$discountExpr.') as discount_total')
             ->groupByRaw($periodExpr)
             ->get();
     }
@@ -4477,6 +4595,9 @@ class DashboardController extends Controller
     {
         $conditions = [];
 
+        if (in_array('status', $columns, true)) {
+            $conditions[] = 'LOWER(COALESCE('.$alias.'.status, "")) IN ("defaulted", "written_off")';
+        }
         if (in_array('blacklist_status', $columns, true)) {
             $conditions[] = 'COALESCE('.$alias.'.blacklist_status, 0) = 1';
         }
@@ -4543,17 +4664,17 @@ class DashboardController extends Controller
                     'total_interest' => (float) $row['loan_total'],
                 ],
                 'general_paid' => [
-                    'principal_paid' => (float) $row['collection_payment_total'],
-                    'interest_paid' => (float) $row['deposit_payment_total'],
+                    'principal_paid' => (float) ($row['principal_paid_total'] ?? 0) > 0 ? (float) $row['principal_paid_total'] : (float) $row['collection_payment_total'],
+                    'interest_paid' => (float) ($row['interest_paid_total'] ?? 0),
                     'interest_deducted' => (float) ($row['discount_total'] ?? 0),
-                    'penalties_received' => max(0, (float) ($row['penalty_total'] ?? 0) ?: (float) $row['payment_total'] - (float) $row['collection_payment_total'] - (float) $row['deposit_payment_total']),
+                    'penalties_received' => (float) ($row['penalty_total'] ?? 0),
                 ],
                 'paid_off' => [
                     'settled_customers' => (int) $row['closed_count'],
                     'settled_principal' => (float) $row['closed_principal_total'],
                     'settled_interest' => (float) $row['closed_interest_total'],
-                    'settled_penalties' => 0.0,
-                    'prepayment_discount' => max(0, (float) $row['closed_balance_total']),
+                    'settled_penalties' => (float) ($row['penalty_total'] ?? 0),
+                    'prepayment_discount' => (float) ($row['discount_total'] ?? 0),
                 ],
                 'active' => [
                     'active_customers' => $activeCount,
@@ -4607,7 +4728,7 @@ class DashboardController extends Controller
             $rows[$key]['paid_off']['settled_customers'] = (int) ($row->closed_count ?? 0);
             $rows[$key]['paid_off']['settled_principal'] = (float) ($row->closed_principal_total ?? 0);
             $rows[$key]['paid_off']['settled_interest'] = (float) ($row->closed_interest_total ?? 0);
-            $rows[$key]['paid_off']['prepayment_discount'] = max(0, (float) ($row->closed_balance_total ?? 0));
+            $rows[$key]['paid_off']['prepayment_discount'] = 0.0;
             $rows[$key]['active']['active_customers'] = $activeCount;
             $rows[$key]['active']['active_principal'] = max(0, (float) ($row->principal_total ?? 0) - (float) ($row->closed_principal_total ?? 0) - (float) ($row->bad_principal_total ?? 0));
             $rows[$key]['active']['active_monthly_interest'] = max(0, (float) ($row->interest_total ?? 0) - (float) ($row->closed_interest_total ?? 0) - (float) ($row->bad_interest_total ?? 0));
@@ -4625,13 +4746,14 @@ class DashboardController extends Controller
             }
 
             $collectionTotal = (float) ($row->collection_payment_total ?? 0);
-            $depositTotal = (float) ($row->deposit_payment_total ?? 0);
-            $paymentTotal = (float) ($row->payment_total ?? 0);
-            $rows[$key]['general_paid']['principal_paid'] = $collectionTotal;
-            $rows[$key]['general_paid']['interest_paid'] = $depositTotal;
+            $principalPaidTotal = (float) ($row->principal_paid_total ?? 0);
+            $interestPaidTotal = (float) ($row->interest_paid_total ?? 0);
+            $rows[$key]['general_paid']['principal_paid'] = $principalPaidTotal > 0 ? $principalPaidTotal : $collectionTotal;
+            $rows[$key]['general_paid']['interest_paid'] = $interestPaidTotal;
             $rows[$key]['general_paid']['interest_deducted'] = (float) ($row->discount_total ?? 0);
-            $rows[$key]['general_paid']['penalties_received'] = max(0, (float) ($row->penalty_total ?? 0) ?: $paymentTotal - $collectionTotal - $depositTotal);
+            $rows[$key]['general_paid']['penalties_received'] = (float) ($row->penalty_total ?? 0);
             $rows[$key]['paid_off']['settled_penalties'] = (float) ($row->penalty_total ?? 0);
+            $rows[$key]['paid_off']['prepayment_discount'] = (float) ($row->discount_total ?? 0);
         }
 
         return array_values($rows);
@@ -5136,7 +5258,8 @@ class DashboardController extends Controller
     {
         $this->allow('loan_management.view');
 
-        $locationId = (int) $request->input('location_id', 0);
+        $rawLocation = trim((string) $request->input('location_id', ''));
+        $locationFilter = $rawLocation !== '' ? $this->loanReportLocationFilter($rawLocation) : [];
         $riskBucketFilter = (string) $request->input('risk_bucket', '');
         $today = \Carbon\Carbon::today()->toDateString();
 
@@ -5147,12 +5270,13 @@ class DashboardController extends Controller
                          SUM(amount_balance) as overdue_principal_interest,
                          SUM(penalty_due) as total_penalty_due')
             ->whereDate('due_date', '<', $today)
-            ->whereNotIn('status', ['paid'])
+            ->whereNotIn('status', ['paid', 'pay off', 'written_off'])
             ->where('amount_balance', '>', 0)
             ->whereNull('deleted_at')
             ->groupBy('loan_id');
 
         $hasLoc = Schema::connection('mysql_loan')->hasTable('loan_business_locations');
+        $loanCols = Schema::connection('mysql_loan')->getColumnListing('loans');
 
         $activeLoans = DB::connection('mysql_loan')->table('loans as l')
             ->leftJoinSub($dpdSub, 'ov', 'ov.loan_id', '=', 'l.id')
@@ -5161,7 +5285,31 @@ class DashboardController extends Controller
             })
             ->whereIn('l.status', ['active', 'approved', 'overdue'])
             ->whereNull('l.deleted_at')
-            ->when($locationId > 0, fn ($q) => $q->where('l.business_location_id', $locationId))
+            ->when(! empty($locationFilter), function ($q) use ($locationFilter, $loanCols) {
+                $q->where(function ($where) use ($locationFilter, $loanCols) {
+                    if (! empty($locationFilter['loan_location_id']) && in_array('business_location_id', $loanCols, true)) {
+                        $where->orWhere('l.business_location_id', (int) $locationFilter['loan_location_id']);
+                    }
+                    if (! empty($locationFilter['main_location_id']) && in_array('main_location_id', $loanCols, true)) {
+                        $where->orWhere('l.main_location_id', (int) $locationFilter['main_location_id']);
+                    }
+                    if (! empty($locationFilter['legacy_id'])) {
+                        if (in_array('business_location_id', $loanCols, true)) {
+                            $where->orWhere('l.business_location_id', (int) $locationFilter['legacy_id']);
+                        }
+                        if (in_array('main_location_id', $loanCols, true)) {
+                            $where->orWhere('l.main_location_id', (int) $locationFilter['legacy_id']);
+                        }
+                    }
+                    if (! empty($locationFilter['name'])) {
+                        foreach (['location_name_snapshot', 'business_location_name_snapshot'] as $col) {
+                            if (in_array($col, $loanCols, true)) {
+                                $where->orWhere('l.'.$col, $locationFilter['name']);
+                            }
+                        }
+                    }
+                });
+            })
             ->select([
                 'l.id',
                 'l.loan_number',
@@ -5298,7 +5446,7 @@ class DashboardController extends Controller
         return view('loanmanagement::reports.portfolio_at_risk', [
             'summary' => $summary,
             'locations' => $this->loanReportLocationOptions(),
-            'selectedLocation' => $locationId,
+            'selectedLocation' => $rawLocation,
             'selectedRiskBucket' => $riskBucketFilter,
             'isKhmer' => $this->loanReportIsKhmer(),
         ]);
@@ -5310,16 +5458,19 @@ class DashboardController extends Controller
         $validated = $request->validate([
             'month' => 'nullable|date_format:Y-m|before_or_equal:'.now()->format('Y-m'),
             'format' => 'nullable|in:html,csv',
-            'location_id' => 'nullable|integer|min:0',
+            'location_id' => 'nullable|string|max:255',
             'search' => 'nullable|string|max:100',
             'per_page' => 'nullable|integer|in:25,50,100',
         ]);
         $month = $validated['month'] ?? now()->format('Y-m');
+        $rawLoc = trim((string) ($validated['location_id'] ?? ''));
+        $parsedLoc = $rawLoc !== '' ? $this->loanReportLocationFilter($rawLoc) : [];
+        $resolvedLocationId = (int) ($parsedLoc['loan_location_id'] ?? $parsedLoc['legacy_id'] ?? 0);
         $filters = [
             'month' => $month,
             'cutoff_date' => min(\Carbon\Carbon::parse($month.'-01')->endOfMonth()->toDateString(), now()->toDateString()),
             'snapshot_date' => now()->toDateString(),
-            'location_id' => (int) ($validated['location_id'] ?? 0),
+            'location_id' => $resolvedLocationId,
             'search' => trim($validated['search'] ?? ''),
         ];
         $canExport = \Modules\LoanManagement\Helpers\LoanMenuHelper::loanUserCan('loan_management.export.view');
@@ -5448,5 +5599,285 @@ class DashboardController extends Controller
         }
 
         return $results;
+    }
+
+    public function profitLossReport(Request $request)
+    {
+        $this->allow('loan_management.reports.view');
+
+        $period = in_array($request->input('period'), ['daily', 'monthly', 'yearly'], true)
+            ? (string) $request->input('period')
+            : 'monthly';
+        $dateFrom = $request->input('date_from') ?: ($period === 'yearly'
+            ? now()->subYears(4)->startOfYear()->toDateString()
+            : ($period === 'daily' ? now()->startOfMonth()->toDateString() : now()->startOfYear()->toDateString()));
+        $dateTo = $request->input('date_to') ?: now()->toDateString();
+        $rawLocation = trim((string) $request->input('location_id', ''));
+        $locationFilter = $rawLocation !== '' ? $this->loanReportLocationFilter($rawLocation) : [];
+
+        $conn = DB::connection('mysql_loan');
+        $schema = Schema::connection('mysql_loan');
+
+        $periodSql = function (string $alias, string $col) use ($period): string {
+            return match ($period) {
+                'daily' => "DATE({$alias}.{$col})",
+                'yearly' => "CAST(YEAR({$alias}.{$col}) AS CHAR)",
+                default => "DATE_FORMAT({$alias}.{$col}, '%Y-%m')",
+            };
+        };
+
+        $applyLoanLocation = function ($query, string $alias = 'l') use ($locationFilter, $schema) {
+            if (empty($locationFilter)) {
+                return;
+            }
+            $loanCols = $schema->getColumnListing('loans');
+            $query->where(function ($where) use ($locationFilter, $loanCols, $alias) {
+                if (! empty($locationFilter['loan_location_id']) && in_array('business_location_id', $loanCols, true)) {
+                    $where->orWhere($alias . '.business_location_id', (int) $locationFilter['loan_location_id']);
+                }
+                if (! empty($locationFilter['main_location_id']) && in_array('main_location_id', $loanCols, true)) {
+                    $where->orWhere($alias . '.main_location_id', (int) $locationFilter['main_location_id']);
+                }
+                if (! empty($locationFilter['legacy_id'])) {
+                    if (in_array('business_location_id', $loanCols, true)) {
+                        $where->orWhere($alias . '.business_location_id', (int) $locationFilter['legacy_id']);
+                    }
+                    if (in_array('main_location_id', $loanCols, true)) {
+                        $where->orWhere($alias . '.main_location_id', (int) $locationFilter['legacy_id']);
+                    }
+                }
+                if (! empty($locationFilter['name'])) {
+                    foreach (['location_name_snapshot', 'business_location_name_snapshot'] as $col) {
+                        if (in_array($col, $loanCols, true)) {
+                            $where->orWhere($alias . '.' . $col, $locationFilter['name']);
+                        }
+                    }
+                }
+            });
+        };
+
+        $buckets = [];
+        $ensureBucket = function (string $key) use (&$buckets) {
+            if (! isset($buckets[$key])) {
+                $buckets[$key] = [
+                    'period' => $key,
+                    'principal_collected' => 0.0,
+                    'interest_collected' => 0.0,
+                    'penalty_collected' => 0.0,
+                    'fee_income' => 0.0,
+                    'product_margin' => 0.0,
+                    'discount_waived' => 0.0,
+                    'write_off_count' => 0,
+                    'write_off_principal_loss' => 0.0,
+                    'write_off_interest_loss' => 0.0,
+                    'write_off_total' => 0.0,
+                    'gross_revenue' => 0.0,
+                    'net_profit_loss' => 0.0,
+                ];
+            }
+        };
+
+        // 1. Collected Interest, Principal, Penalties, Fees & Discounts from loan_payments
+        if ($schema->hasTable('loan_payments') && $schema->hasTable('loans')) {
+            $pCols = $schema->getColumnListing('loan_payments');
+            $pDateCol = $this->firstLoanReportColumn('loan_payments', ['paid_date', 'paid_on', 'payment_date', 'paid_at', 'created_at'], $pCols);
+            if ($pDateCol) {
+                $pExpr = $periodSql('p', $pDateCol);
+                $amtExpr = $this->coalesceSql('loan_payments', 'p', ['total_paid_base', 'total_paid', 'amount_base', 'amount'], '0');
+                $pPaidExpr = $this->coalesceSql('loan_payments', 'p', ['principal_paid'], '0');
+                $iPaidExpr = $this->coalesceSql('loan_payments', 'p', ['interest_paid'], '0');
+                $penExpr = $this->coalesceSql('loan_payments', 'p', ['penalty_amount'], '0');
+                $discExpr = $this->coalesceSql('loan_payments', 'p', ['discount_amount'], '0');
+                $feeExpr = $this->coalesceSql('loan_payments', 'p', ['fee_amount'], '0');
+
+                // Fallback interest ratio for legacy monthly payments where interest_paid was 0
+                $legacyInterestFallback = "CASE WHEN {$iPaidExpr} > 0 THEN {$iPaidExpr} WHEN LOWER(COALESCE(p.payment_type, '')) IN ('monthly', '') AND COALESCE(l.total_amount, 0) > 0 AND COALESCE(l.interest_amount, 0) > 0 AND {$pPaidExpr} = 0 THEN ROUND({$amtExpr} * (l.interest_amount / l.total_amount), 2) ELSE 0 END";
+                $legacyPrincipalFallback = "CASE WHEN {$pPaidExpr} > 0 THEN {$pPaidExpr} WHEN LOWER(COALESCE(p.payment_type, '')) IN ('monthly', '') AND {$iPaidExpr} = 0 THEN GREATEST(0, {$amtExpr} - ({$legacyInterestFallback}) - {$penExpr}) ELSE 0 END";
+
+                $pQuery = $conn->table('loan_payments as p')
+                    ->join('loans as l', 'l.id', '=', 'p.loan_id')
+                    ->whereDate('p.' . $pDateCol, '>=', $dateFrom)
+                    ->whereDate('p.' . $pDateCol, '<=', $dateTo);
+
+                if (in_array('deleted_at', $pCols, true)) {
+                    $pQuery->whereNull('p.deleted_at');
+                }
+                if (in_array('status', $pCols, true)) {
+                    $pQuery->whereRaw("LOWER(COALESCE(p.status, '')) NOT IN ('cancelled', 'canceled', 'failed', 'void', 'deleted', 'rejected')");
+                }
+                $applyLoanLocation($pQuery, 'l');
+
+                $pRows = $pQuery
+                    ->selectRaw("{$pExpr} as period_key")
+                    ->selectRaw("SUM({$legacyPrincipalFallback}) as principal_collected")
+                    ->selectRaw("SUM({$legacyInterestFallback}) as interest_collected")
+                    ->selectRaw("SUM({$penExpr}) as penalty_collected")
+                    ->selectRaw("SUM({$feeExpr}) as fee_income")
+                    ->selectRaw("SUM({$discExpr}) as discount_waived")
+                    ->groupByRaw($pExpr)
+                    ->get();
+
+                foreach ($pRows as $r) {
+                    $k = (string) $r->period_key;
+                    $ensureBucket($k);
+                    $buckets[$k]['principal_collected'] = round((float) $r->principal_collected, 2);
+                    $buckets[$k]['interest_collected'] = round((float) $r->interest_collected, 2);
+                    $buckets[$k]['penalty_collected'] = round((float) $r->penalty_collected, 2);
+                    $buckets[$k]['fee_income'] = round((float) $r->fee_income, 2);
+                    $buckets[$k]['discount_waived'] = round((float) $r->discount_waived, 2);
+                }
+            }
+        }
+
+        // 2. Product Margin Profit (selling - cost) from loan_items joined with loan_products
+        if ($schema->hasTable('loan_items') && $schema->hasTable('loans')) {
+            $lCols = $schema->getColumnListing('loans');
+            $liCols = $schema->getColumnListing('loan_items');
+            $lDateCol = $this->firstLoanReportColumn('loans', ['loan_date', 'created_at'], $lCols);
+            $hasProducts = $schema->hasTable('loan_products');
+            if ($lDateCol) {
+                $lExpr = $periodSql('l', $lDateCol);
+                $qtyExpr = in_array('qty', $liCols, true) ? 'COALESCE(li.qty, 1)' : '1';
+                $lineTotalExpr = in_array('line_total', $liCols, true) ? 'COALESCE(li.line_total, 0)' : 'COALESCE(li.unit_price, 0)';
+                $itemCostCol = in_array('cost_price', $liCols, true)
+                    ? ($hasProducts ? 'COALESCE(li.cost_price, lp.cost_price)' : 'li.cost_price')
+                    : ($hasProducts ? 'lp.cost_price' : 'NULL');
+
+                $mQuery = $conn->table('loan_items as li')
+                    ->join('loans as l', 'l.id', '=', 'li.loan_id')
+                    ->when($hasProducts && in_array('loan_product_id', $liCols, true), fn ($q) => $q->leftJoin('loan_products as lp', 'lp.id', '=', 'li.loan_product_id'))
+                    ->whereNull('l.deleted_at')
+                    ->whereRaw("LOWER(COALESCE(l.status, '')) NOT IN ('cancelled', 'rejected', 'draft')")
+                    ->whereDate('l.' . $lDateCol, '>=', $dateFrom)
+                    ->whereDate('l.' . $lDateCol, '<=', $dateTo)
+                    ->whereRaw("{$itemCostCol} IS NOT NULL AND {$itemCostCol} > 0");
+                $applyLoanLocation($mQuery, 'l');
+
+                $mRows = $mQuery
+                    ->selectRaw("{$lExpr} as period_key")
+                    ->selectRaw("SUM({$lineTotalExpr} - ({$qtyExpr} * {$itemCostCol})) as margin_total")
+                    ->groupByRaw($lExpr)
+                    ->get();
+
+                foreach ($mRows as $r) {
+                    $k = (string) $r->period_key;
+                    $ensureBucket($k);
+                    $buckets[$k]['product_margin'] = round((float) $r->margin_total, 2);
+                }
+            }
+        }
+
+        // 3. Write-Off / Bad Debt Loss from loans
+        if ($schema->hasTable('loans')) {
+            $lCols = $schema->getColumnListing('loans');
+            if (in_array('written_off_at', $lCols, true)) {
+                $woDateExpr = 'DATE(COALESCE(l.written_off_at, l.updated_at))';
+                $woPeriodExpr = match ($period) {
+                    'daily' => $woDateExpr,
+                    'yearly' => 'CAST(YEAR(COALESCE(l.written_off_at, l.updated_at)) AS CHAR)',
+                    default => "DATE_FORMAT(COALESCE(l.written_off_at, l.updated_at), '%Y-%m')",
+                };
+                $woPrincipalExpr = in_array('write_off_principal', $lCols, true)
+                    ? 'COALESCE(NULLIF(l.write_off_principal, 0), l.principal_amount, 0)'
+                    : 'COALESCE(l.principal_amount, 0)';
+                $woInterestExpr = in_array('write_off_interest', $lCols, true) ? 'COALESCE(l.write_off_interest, 0)' : '0';
+                $woTotalExpr = in_array('write_off_amount', $lCols, true)
+                    ? 'COALESCE(NULLIF(l.write_off_amount, 0), l.balance_amount, 0)'
+                    : 'COALESCE(l.balance_amount, 0)';
+
+                $woQuery = $conn->table('loans as l')
+                    ->whereNull('l.deleted_at')
+                    ->where(function ($q) {
+                        $q->where('l.status', 'written_off')
+                            ->orWhere('l.collection_status', 'written_off')
+                            ->orWhereNotNull('l.written_off_at');
+                    })
+                    ->whereRaw("{$woDateExpr} >= ?", [$dateFrom])
+                    ->whereRaw("{$woDateExpr} <= ?", [$dateTo]);
+                $applyLoanLocation($woQuery, 'l');
+
+                $woRows = $woQuery
+                    ->selectRaw("{$woPeriodExpr} as period_key")
+                    ->selectRaw('COUNT(*) as wo_count')
+                    ->selectRaw("SUM({$woPrincipalExpr}) as wo_principal")
+                    ->selectRaw("SUM({$woInterestExpr}) as wo_interest")
+                    ->selectRaw("SUM({$woTotalExpr}) as wo_total")
+                    ->groupByRaw($woPeriodExpr)
+                    ->get();
+
+                foreach ($woRows as $r) {
+                    $k = (string) $r->period_key;
+                    $ensureBucket($k);
+                    $buckets[$k]['write_off_count'] = (int) $r->wo_count;
+                    $buckets[$k]['write_off_principal_loss'] = round((float) $r->wo_principal, 2);
+                    $buckets[$k]['write_off_interest_loss'] = round((float) $r->wo_interest, 2);
+                    $buckets[$k]['write_off_total'] = round((float) $r->wo_total, 2);
+                }
+            }
+        }
+
+        ksort($buckets);
+        $totals = [
+            'principal_collected' => 0.0,
+            'interest_collected' => 0.0,
+            'penalty_collected' => 0.0,
+            'fee_income' => 0.0,
+            'product_margin' => 0.0,
+            'discount_waived' => 0.0,
+            'write_off_count' => 0,
+            'write_off_principal_loss' => 0.0,
+            'write_off_interest_loss' => 0.0,
+            'write_off_total' => 0.0,
+            'gross_revenue' => 0.0,
+            'net_profit_loss' => 0.0,
+        ];
+
+        foreach ($buckets as $k => $row) {
+            $grossRev = round($row['interest_collected'] + $row['penalty_collected'] + $row['fee_income'] + $row['product_margin'], 2);
+            $netPl = round($grossRev - $row['write_off_principal_loss'], 2);
+            $buckets[$k]['gross_revenue'] = $grossRev;
+            $buckets[$k]['net_profit_loss'] = $netPl;
+
+            foreach ($totals as $tk => $tv) {
+                if ($tk === 'write_off_count') {
+                    $totals[$tk] += (int) $buckets[$k][$tk];
+                } else {
+                    $totals[$tk] = round($totals[$tk] + (float) $buckets[$k][$tk], 2);
+                }
+            }
+        }
+
+        if ($request->input('format') === 'csv') {
+            $filename = "Loan_Profit_Loss_{$period}_{$dateFrom}_{$dateTo}.csv";
+            return response()->streamDownload(function () use ($buckets, $totals) {
+                $out = fopen('php://output', 'w');
+                fwrite($out, "\xEF\xBB\xBF");
+                fputcsv($out, ['Period', 'Principal Collected', 'Interest Collected', 'Penalty Income', 'Prepayment Fees', 'Product Margin', 'Gross Revenue', 'Interest Waived (Discount)', 'Write-Off Count', 'Write-Off Principal Loss', 'Write-Off Total', 'Net Profit / Loss']);
+                foreach ($buckets as $r) {
+                    fputcsv($out, [
+                        $r['period'], $r['principal_collected'], $r['interest_collected'], $r['penalty_collected'],
+                        $r['fee_income'], $r['product_margin'], $r['gross_revenue'], $r['discount_waived'],
+                        $r['write_off_count'], $r['write_off_principal_loss'], $r['write_off_total'], $r['net_profit_loss'],
+                    ]);
+                }
+                fputcsv($out, [
+                    'TOTAL', $totals['principal_collected'], $totals['interest_collected'], $totals['penalty_collected'],
+                    $totals['fee_income'], $totals['product_margin'], $totals['gross_revenue'], $totals['discount_waived'],
+                    $totals['write_off_count'], $totals['write_off_principal_loss'], $totals['write_off_total'], $totals['net_profit_loss'],
+                ]);
+                fclose($out);
+            }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+        }
+
+        return view('loanmanagement::reports.profit_loss', [
+            'rows' => array_values($buckets),
+            'totals' => $totals,
+            'period' => $period,
+            'dateFrom' => $dateFrom,
+            'dateTo' => $dateTo,
+            'selectedLocation' => $rawLocation,
+            'locations' => $this->loanReportLocationOptions(),
+            'isKhmer' => $this->loanReportIsKhmer(),
+        ]);
     }
 }

@@ -128,7 +128,7 @@
     .lm-status-pill.active, .lm-status-pill.approved { background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(52, 211, 153, 0.3); }
     .lm-status-pill.draft, .lm-status-pill.pending { background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid rgba(251, 191, 36, 0.3); }
     .lm-status-pill.completed, .lm-status-pill.paid, .lm-status-pill.paid_off { background: rgba(59, 130, 246, 0.2); color: #60a5fa; border: 1px solid rgba(96, 165, 250, 0.3); }
-    .lm-status-pill.rejected, .lm-status-pill.cancelled, .lm-status-pill.defaulted { background: rgba(239, 68, 68, 0.2); color: #f87171; border: 1px solid rgba(248, 113, 113, 0.3); }
+    .lm-status-pill.rejected, .lm-status-pill.cancelled, .lm-status-pill.defaulted, .lm-status-pill.written_off { background: rgba(239, 68, 68, 0.2); color: #f87171; border: 1px solid rgba(248, 113, 113, 0.3); }
 
     .lm-detail-header-right { display: flex; align-items: center; gap: 6px; }
     .lm-btn-nav {
@@ -401,7 +401,7 @@
                 <i class="fa fa-file-text-o"></i> {{ $lmText('Contract', 'កិច្ចសន្យា') }}
             </a>
 
-            @if(!in_array(strtolower((string) $loanRow->status), ['completed', 'closed', 'rejected', 'cancelled']))
+            @if(!in_array(strtolower((string) $loanRow->status), ['completed', 'closed', 'rejected', 'cancelled', 'written_off']))
             @if(\Modules\LoanManagement\Helpers\LoanMenuHelper::loanUserCan('loan_management.approve|loan_management.loans.approve'))
             <button type="button"
                     class="lm-btn-nav btn-modal"
@@ -420,6 +420,16 @@
             </button>
 
             @endif
+            @if(\Modules\LoanManagement\Helpers\LoanMenuHelper::loanUserCan('loan_management.collection.writeoff|loan_management.approve|loan_management.loans.approve'))
+            <button type="button"
+                    class="lm-btn-nav btn-modal"
+                    style="background: rgba(220, 38, 38, 0.25); border-color: rgba(248, 113, 113, 0.45); color: #fecaca;"
+                    data-href="{{ route('loan-management.loans.writeoff.modal', $loanRow->id) }}"
+                    data-container=".view_modal"
+                    title="{{ $lmText('Write-Off / Close at Loss', 'បិទកម្ចីដោយខាត') }}">
+                <i class="fa fa-ban"></i> {{ $lmText('Write-Off', 'បិទដោយខាត') }}
+            </button>
+            @endif
             @if(\Modules\LoanManagement\Helpers\LoanMenuHelper::loanUserCan('loan_management.collection.view|loan_management.view'))
             <button type="button"
                     class="lm-btn-nav btn-modal"
@@ -427,6 +437,13 @@
                     data-container=".view_modal"
                     title="{{ $lmText('Promise to Pay (PTP)', 'កត់ត្រាការសន្យាសង') }}">
                 <i class="fa fa-calendar-check-o"></i> {{ $lmText('Log PTP', 'សន្យាសង') }}
+            </button>
+            <button type="button"
+                    class="lm-btn-nav btn-modal"
+                    data-href="{{ route('loan-management.collection.action.modal', $loanRow->id) }}"
+                    data-container=".view_modal"
+                    title="{{ $lmText('Log Call / Unreachable / Risk Action', 'កត់ត្រាទំនាក់ទំនង / ហានិភ័យ') }}">
+                <i class="fa fa-gavel"></i> {{ $lmText('Collection Action', 'តាមដាន/ហានិភ័យ') }}
             </button>
             @endif
             @endif

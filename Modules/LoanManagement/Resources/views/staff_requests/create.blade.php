@@ -553,9 +553,12 @@
             <!-- 04. SECURITY TERMS -->
             <div class="spr-section">
                 <div class="spr-section-heading">
-                    <h3><span class="spr-section-num">04</span> SECURITY TERMS  |  លក្ខខណ្ឌធានា</h3>
+                    <h3><span class="spr-section-num">04</span> SECURITY TERMS  |  លក្ខខណ្ឌធានា <small style="font-weight:500;color:#64748b;">(Optional / អាចជ្រើសរើសពេលក្រោយ)</small></h3>
+                    <button type="button" id="clearSecurityTermBtn" class="btn btn-xs btn-default">
+                        <i class="fa fa-eraser"></i> Clear / Check Later
+                    </button>
                 </div>
-                @php $secTerm = $val('security_term', 'A'); @endphp
+                @php $secTerm = (string) $val('security_term', ''); @endphp
                 <div class="spr-radio-cards">
                     @foreach(\Modules\LoanManagement\Entities\LoanStaffRequest::SECURITY_TERMS as $code => $label)
                         <label class="spr-radio-card {{ $secTerm === $code ? 'active' : '' }}">
@@ -845,6 +848,11 @@
     $('.security-term-radio').on('change', function () {
         $('.spr-radio-card').removeClass('active');
         $(this).closest('.spr-radio-card').addClass('active');
+    });
+
+    $('#clearSecurityTermBtn').on('click', function () {
+        $('.security-term-radio').prop('checked', false);
+        $('.spr-radio-card').removeClass('active');
     });
 
     $('#applicant_signature_name').on('input', function () {

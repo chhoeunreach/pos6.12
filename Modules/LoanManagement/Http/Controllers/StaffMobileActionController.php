@@ -129,89 +129,36 @@ class StaffMobileActionController extends Controller
                 DB::connection($this->conn)->table('loan_payment_details')->insert($this->safeColumns('loan_payment_details', $detailPayload));
             }
 
-            $remaining = $amount;
-            if (Schema::connection($this->conn)->hasTable('loan_payment_schedules')) {
-                $schedules = DB::connection($this->conn)->table('loan_payment_schedules')
+            $allocationService = app(\Modules\LoanManagement\Services\LoanScheduleAllocationService::class);
+            if (! empty($data['schedule_ids']) && Schema::connection($this->conn)->hasTable('loan_payment_schedules')) {
+                $exists = DB::connection($this->conn)->table('loan_payment_schedules')
                     ->where('loan_id', $data['loan_id'])
-                    ->whereIn('status', ['pending', 'unpaid', 'partial', 'late'])
-                    ->when(! empty($data['schedule_ids']), fn ($query) => $query->whereIn('id', $data['schedule_ids']))
-                    ->orderBy('due_date')
-                    ->orderBy('id')
-                    ->get();
-
-                if (! empty($data['schedule_ids']) && $schedules->isEmpty()) {
+                    ->whereIn('status', \Modules\LoanManagement\Services\LoanScheduleAllocationService::OPEN_SCHEDULE_STATUSES)
+                    ->whereIn('id', $data['schedule_ids'])
+                    ->when(Schema::connection($this->conn)->hasColumn('loan_payment_schedules', 'deleted_at'), fn ($q) => $q->whereNull('deleted_at'))
+                    ->exists();
+                if (! $exists) {
                     throw new \RuntimeException('Selected payment schedule was not found.');
                 }
-
-                foreach ($schedules as $s) {
-                    if ($remaining <= 0) {
-                        break;
-                    }
-                    $due = (float) ($s->balance_amount ?? $s->amount_balance ?? $s->schedule_amount ?? $s->amount_due ?? 0);
-                    if ($due <= 0) {
-                        continue;
-                    }
-                    $applied = min($remaining, $due);
-                    if ($due > $applied && round($due - $applied, 2) <= 0.02) {
-                        $applied = $due;
-                    }
-                    $existingPaid = (float) ($s->paid_amount ?? $s->amount_paid ?? 0);
-                    $newPaid = round($existingPaid + $applied, 2);
-                    $newBalance = max(0, round($due - $applied, 2));
-                    $status = $newBalance <= 0 ? 'paid' : 'partial';
-
-                    DB::connection($this->conn)->table('loan_payment_schedules')->where('id', $s->id)->update($this->safeColumns('loan_payment_schedules', [
-                        'amount_paid' => $newPaid,
-                        'paid_amount' => $newPaid,
-                        'amount_balance' => $newBalance,
-                        'balance_amount' => $newBalance,
-                        'status' => $status,
-                        'paid_at' => $newBalance <= 0 ? $payAt : null,
-                        'updated_at' => now(),
-                    ]));
-                    $remaining -= $applied;
-                }
             }
 
-            $loanFresh = DB::connection($this->conn)->table('loans')->where('id', $data['loan_id'])->first();
+            $allocation = $allocationService->allocatePaymentToSchedules(
+                (int) $data['loan_id'],
+                $amount,
+                $payAt,
+                null,
+                ! empty($data['schedule_ids']) ? $data['schedule_ids'] : null
+            );
 
-            $paymentAmountColumn = 'amount';
-            if (Schema::connection($this->conn)->hasColumn('loan_payments', 'total_paid_base')) {
-                $paymentAmountColumn = 'total_paid_base';
-            } elseif (Schema::connection($this->conn)->hasColumn('loan_payments', 'total_paid')) {
-                $paymentAmountColumn = 'total_paid';
-            }
-            $newPaidAmount = (float) DB::connection($this->conn)
-                ->table('loan_payments')
-                ->where('loan_id', $data['loan_id'])
-                ->sum($paymentAmountColumn);
-
-            $scheduleBalance = 0.0;
-            $hasScheduleBalance = false;
-            if (Schema::connection($this->conn)->hasTable('loan_payment_schedules')) {
-                $balanceQuery = DB::connection($this->conn)->table('loan_payment_schedules')->where('loan_id', $data['loan_id']);
-                if (Schema::connection($this->conn)->hasColumn('loan_payment_schedules', 'balance_amount')) {
-                    $scheduleBalance = (float) $balanceQuery->sum('balance_amount');
-                    $hasScheduleBalance = true;
-                } elseif (Schema::connection($this->conn)->hasColumn('loan_payment_schedules', 'amount_balance')) {
-                    $scheduleBalance = (float) $balanceQuery->sum('amount_balance');
-                    $hasScheduleBalance = true;
-                }
-            }
-
-            if ($hasScheduleBalance) {
-                $newBalanceAmount = $scheduleBalance;
-            } else {
-                $principal = (float) ($loanFresh->principal_amount ?? $loanFresh->total_payable_amount ?? $loanFresh->total_amount ?? 0);
-                $newBalanceAmount = max(0, $principal - $newPaidAmount);
-            }
-
-            DB::connection($this->conn)->table('loans')->where('id', $data['loan_id'])->update($this->safeColumns('loans', [
-                'paid_amount' => $newPaidAmount,
-                'balance_amount' => $newBalanceAmount,
-                'status' => $newBalanceAmount <= 0 ? 'completed' : ($loanFresh->status ?? 'active'),
+            DB::connection($this->conn)->table('loan_payments')->where('id', $paymentId)->update($this->safeColumns('loan_payments', [
+                'principal_paid' => $allocation['principal_paid'] ?? 0,
+                'interest_paid' => $allocation['interest_paid'] ?? 0,
+                'penalty_amount' => $allocation['penalty_amount'] ?? 0,
+                'schedule_id' => $allocation['first_schedule_id'] ?? null,
                 'updated_at' => now(),
             ]));
+
+            $allocationService->refreshLoanTotals((int) $data['loan_id']);
 
             return [
                 'payment_id' => $paymentId,
@@ -524,6 +471,27 @@ class StaffMobileActionController extends Controller
 
         $id = DB::connection($this->conn)->table('loan_collection_visits')->insertGetId($this->safeColumns('loan_collection_visits', $payload));
         $visit = DB::connection($this->conn)->table('loan_collection_visits')->where('id', $id)->first();
+
+        $loanRow = DB::connection($this->conn)->table('loans')->where('id', (int) $data['loan_id'])->first();
+        if ($loanRow) {
+            $visitResult = (string) ($data['result'] ?? 'visited');
+            $unreachableResults = ['customer_not_home', 'phone_unreachable', 'wrong_number', 'unreachable'];
+            $attempts = (int) ($loanRow->contact_attempt_count ?? 0) + 1;
+            $loanUpdate = [
+                'last_contact_at' => $payload['visited_at'],
+                'last_contact_result' => $visitResult,
+                'contact_attempt_count' => $attempts,
+                'field_visit_required' => in_array($visitResult, ['customer_not_home', 'rescheduled', 'pending'], true) ? 1 : 0,
+                'updated_at' => now(),
+            ];
+            if ($visitResult === 'promised_payment' || $visitResult === 'promise_to_pay') {
+                $loanUpdate['collection_status'] = 'ptp';
+            } elseif (in_array($visitResult, $unreachableResults, true) && $attempts >= 3) {
+                $loanUpdate['collection_status'] = 'skip_customer';
+                $loanUpdate['skip_level'] = $attempts >= 6 ? 'hard_skip' : 'soft_skip';
+            }
+            DB::connection($this->conn)->table('loans')->where('id', (int) $data['loan_id'])->update($this->safeColumns('loans', $loanUpdate));
+        }
 
         return $this->ok('Collection visit saved', $visit ?: (object) []);
     }

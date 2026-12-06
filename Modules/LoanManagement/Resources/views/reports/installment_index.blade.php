@@ -1187,7 +1187,7 @@
                 </div>
                 <span class="ir-card-filter-pill"><i class="fa fa-percent"></i> {{ $bi('Profit', 'ចំណេញ') }}</span>
             </div>
-            <div class="ir-card-metric" id="kpiInterest" style="color:#4f46e5;">{{ $money($summary['interest'] ?? 848055.25) }}</div>
+            <div class="ir-card-metric" id="kpiInterest" style="color:#4f46e5;">{{ $money($summary['interest'] ?? 0) }}</div>
             <div class="ir-card-footer">
                 <span class="ir-card-sub-badge" style="color:#4f46e5;"><i class="fa fa-arrow-circle-up"></i> {{ $bi('Revenue generated', 'ចំណូលការប្រាក់') }}</span>
             </div>
@@ -1232,7 +1232,7 @@
                 </div>
                 <span class="ir-card-filter-pill"><i class="fa fa-bullseye"></i> {{ $bi('Target', 'គោលដៅ') }}</span>
             </div>
-            <div class="ir-card-metric" id="kpiCollectionEff" style="color:#0f766e;">{{ number_format((float) ($summary['collection_rate'] ?? 91.8), 1) }}%</div>
+            <div class="ir-card-metric" id="kpiCollectionEff" style="color:#0f766e;">{{ number_format((float) ($summary['collection_rate'] ?? 0), 1) }}%</div>
             <div class="ir-card-footer">
                 <span class="ir-card-sub-badge" style="color:#0f766e;"><i class="fa fa-shield"></i> {{ $bi('Portfolio performance', 'សមិទ្ធផលផលប័ត្រ') }}</span>
             </div>

@@ -463,6 +463,29 @@ $(document).ready(function () {
         });
     });
 
+    $('#btnBatchTelegram').on('click', function () {
+        if (!confirm(isKhmer ? 'ផ្ញើសាររំលឹក Telegram ទៅអតិថិជនយឺតទាំងអស់?' : 'Send Telegram reminders to all overdue customers with linked Telegram?')) {
+            return;
+        }
+        var $btn = $(this).prop('disabled', true);
+        $.post("{{ route('loan-management.overdue.batch-telegram') }}", {
+            _token: "{{ csrf_token() }}"
+        }, function (resp) {
+            if (window.toastr) {
+                if (resp && resp.success) toastr.success(resp.message);
+                else toastr.warning((resp && resp.message) || 'Completed');
+            } else {
+                alert((resp && resp.message) || 'Completed');
+            }
+        }).fail(function (xhr) {
+            var msg = xhr.responseJSON && xhr.responseJSON.message ? xhr.responseJSON.message : 'Failed to send Telegram reminders.';
+            if (window.toastr) toastr.error(msg);
+            else alert(msg);
+        }).always(function () {
+            $btn.prop('disabled', false);
+        });
+    });
+
 
 });
 </script>

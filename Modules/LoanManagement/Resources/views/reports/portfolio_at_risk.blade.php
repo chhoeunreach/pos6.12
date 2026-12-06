@@ -310,7 +310,7 @@
             <select name="location_id" onchange="document.getElementById('parFilterForm').submit();">
                 <option value="">{{ $isKhmer ? '-- គ្រប់សាខាទាំងអស់ --' : '-- All Branches --' }}</option>
                 @foreach($locations as $locId => $locName)
-                    <option value="{{ $locId }}" {{ (int) $selectedLocation === (int) $locId ? 'selected' : '' }}>
+                    <option value="{{ $locId }}" {{ (string) $selectedLocation === (string) $locId ? 'selected' : '' }}>
                         {{ $locName }}
                     </option>
                 @endforeach

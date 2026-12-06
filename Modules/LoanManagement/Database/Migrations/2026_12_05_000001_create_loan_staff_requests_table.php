@@ -51,8 +51,8 @@ return new class extends Migration
             $table->string('payment_method', 50)->default('payroll_deduction'); // cash, payroll_deduction, other
             $table->string('payment_method_other', 191)->nullable();
 
-            // 04. Security Terms (A, B, C)
-            $table->string('security_term', 10)->default('A');
+            // 04. Security Terms (A, B, C - optional, can be checked later)
+            $table->string('security_term', 10)->nullable()->default(null);
 
             // 05. Declaration
             $table->string('applicant_signature_name', 191)->nullable();

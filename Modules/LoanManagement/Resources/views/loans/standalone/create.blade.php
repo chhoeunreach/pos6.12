@@ -1081,27 +1081,24 @@
         $('#summaryDownPaymentPct').text(pct + '% upfront');
         $('#down_payment_hidden').val(downPayment.toFixed(2));
 
-        // Estimate monthly payment
+        // Estimate periodic payment (matches CreateStandaloneLoanService::previewSchedule per-period rate)
         var rate = parseNum($('#interest_rate_input').val());
         var months = parseNum($('#duration_months_input').val()) || 12;
         var mode = $('#interest_type_select').val() || 'flat';
 
         var monthlyEst = 0;
         if (months > 0 && principalFinanced > 0) {
+            var periodRate = rate / 100;
             if (mode === 'flat') {
-                var totalInterest = principalFinanced * (rate / 100) * (months / 12);
+                var totalInterest = principalFinanced * periodRate * months;
                 monthlyEst = (principalFinanced + totalInterest) / months;
             } else {
-                var monthlyRate = (rate / 100) / 12;
-                if (monthlyRate > 0) {
-                    monthlyEst = (principalFinanced * monthlyRate * Math.pow(1 + monthlyRate, months)) / (Math.pow(1 + monthlyRate, months) - 1);
-                } else {
-                    monthlyEst = principalFinanced / months;
-                }
+                // Equal principal + first-period interest estimate (declining balance)
+                monthlyEst = (principalFinanced / months) + (principalFinanced * periodRate);
             }
         }
         $('#summaryMonthly, #stickySummaryMonthly').text(money(monthlyEst));
-        $('#summaryMonthlyHint').text(months + ' periods @ ' + rate + '% ' + (mode === 'flat' ? 'Flat' : 'Reducing'));
+        $('#summaryMonthlyHint').text(months + ' periods @ ' + rate + '%/period ' + (mode === 'flat' ? 'Flat' : 'Reducing'));
     }
 
     function addItemRow() {

@@ -297,7 +297,7 @@ class StaffPurchaseRequestService
             'payment_method_other' => ($data['payment_method'] ?? '') === 'other'
                 ? (trim((string) ($data['payment_method_other'] ?? '')) ?: null)
                 : null,
-            'security_term' => in_array(($data['security_term'] ?? 'A'), ['A', 'B', 'C'], true) ? $data['security_term'] : 'A',
+            'security_term' => in_array(($data['security_term'] ?? null), ['A', 'B', 'C'], true) ? $data['security_term'] : null,
             'applicant_signature_name' => trim((string) ($data['applicant_signature_name'] ?? '')) ?: trim((string) ($data['staff_name'] ?? '')),
             'declaration_date' => ! empty($data['declaration_date']) ? Carbon::parse($data['declaration_date'])->toDateString() : now()->toDateString(),
             'remarks' => trim((string) ($data['remarks'] ?? '')) ?: null,
@@ -456,7 +456,7 @@ class StaffPurchaseRequestService
                 'approved_at' => now(),
                 'approved_by' => $userId ?: auth()->id(),
                 'approved_by_name_snapshot' => $authName,
-                'note' => trim("Staff Request {$staffRequest->request_no} ({$staffRequest->staff_code} | {$staffRequest->staff_department} | {$staffRequest->paymentMethodLabel()} | Security: {$staffRequest->securityTermLabel()}). " . ($staffRequest->remarks ?? '')),
+                'note' => trim("Staff Request {$staffRequest->request_no} ({$staffRequest->staff_code} | {$staffRequest->staff_department} | {$staffRequest->paymentMethodLabel()}" . ($staffRequest->security_term ? " | Security: {$staffRequest->securityTermLabel()}" : '') . "). " . ($staffRequest->remarks ?? '')),
                 'meta_json' => [
                     'staff_request_id' => $staffRequest->id,
                     'staff_request_no' => $staffRequest->request_no,

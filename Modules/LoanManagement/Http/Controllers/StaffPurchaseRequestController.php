@@ -270,7 +270,7 @@ class StaffPurchaseRequestController extends Controller
             'first_due_date' => 'nullable|date',
             'payment_method' => 'required|in:cash,payroll_deduction,other',
             'payment_method_other' => 'nullable|string|max:191',
-            'security_term' => 'required|in:A,B,C',
+            'security_term' => 'nullable|in:A,B,C',
             'applicant_signature_name' => 'nullable|string|max:191',
             'declaration_date' => 'nullable|date',
             'dept_manager_status' => 'nullable|in:pending,approved,rejected',

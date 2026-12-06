@@ -46,9 +46,19 @@
                                     </a>
                                 @endif
                                 @if(Route::has('loan-management.loans.payment.create') && $loanId)
-                                    <a class="btn btn-default btn-xs" href="{{ route('loan-management.loans.payment.create', $loanId) }}" title="{{ $lmText('Record Payment', 'កត់ត្រាការបង់ប្រាក់') }}" style="border-radius: 4px;">
+                                    <a class="btn btn-default btn-xs" href="{{ route('loan-management.loans.payment.create', $loanId) }}" title="{{ $lmText('Record Payment', 'កត់ត្រាការបង់ប្រាក់') }}" style="border-radius: 4px; margin-right: 2px;">
                                         <i class="fa fa-dollar text-warning"></i>
                                     </a>
+                                @endif
+                                @if(Route::has('loan-management.collection.action.modal') && $loanId)
+                                    <button type="button" class="btn btn-default btn-xs btn-modal" data-href="{{ route('loan-management.collection.action.modal', $loanId) }}" data-container=".view_modal" title="{{ $lmText('Log Call / Skip / Visit / Risk', 'កត់ត្រាការហៅ / ហានិភ័យ') }}" style="border-radius: 4px; margin-right: 2px;">
+                                        <i class="fa fa-gavel text-info"></i>
+                                    </button>
+                                @endif
+                                @if(Route::has('loan-management.loans.writeoff.modal') && $loanId && !in_array(strtolower((string) ($loan->status ?? '')), ['completed', 'closed', 'written_off', 'cancelled'], true) && \Modules\LoanManagement\Helpers\LoanMenuHelper::loanUserCan('loan_management.collection.writeoff|loan_management.approve|loan_management.loans.approve'))
+                                    <button type="button" class="btn btn-default btn-xs btn-modal" data-href="{{ route('loan-management.loans.writeoff.modal', $loanId) }}" data-container=".view_modal" title="{{ $lmText('Write-Off / Close at Loss', 'បិទដោយខាត') }}" style="border-radius: 4px;">
+                                        <i class="fa fa-ban text-danger"></i>
+                                    </button>
                                 @endif
                             </div>
                         </td>

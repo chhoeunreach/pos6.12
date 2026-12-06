@@ -75,8 +75,12 @@ $('#loanPtpForm').on('submit', function(e) {
                     alert(res.message);
                 }
                 form.closest('.modal').modal('hide');
-                if (typeof $('#overdue_loans_table').DataTable === 'function') {
-                    $('#overdue_loans_table').DataTable().ajax.reload(null, false);
+                if ($('#overdueTable').length && $.fn.DataTable && $.fn.DataTable.isDataTable('#overdueTable')) {
+                    $('#overdueTable').DataTable().ajax.reload(null, false);
+                } else if ($('#loan_list_table').length && $.fn.DataTable && $.fn.DataTable.isDataTable('#loan_list_table')) {
+                    $('#loan_list_table').DataTable().ajax.reload(null, false);
+                } else {
+                    window.location.reload();
                 }
             } else {
                 alert(res.message || 'Operation failed');

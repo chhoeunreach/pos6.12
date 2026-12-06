@@ -202,21 +202,39 @@ class LoanCollectionService
             'risk_level' => $loan->risk_level ?: 'normal',
         ];
 
+        $currentCollectionStatus = strtolower((string) ($loan->collection_status ?? ''));
+        $preservedManualStatuses = ['legal', 'repossession', 'blacklisted', 'written_off', 'closed'];
+        $hasActiveFuturePtp = ! empty($loan->ptp_date)
+            && ($loan->ptp_status ?? '') === 'active'
+            && Carbon::parse($loan->ptp_date)->gte(Carbon::today());
+
         if (! empty($loan->ptp_date) && in_array($loan->ptp_status, ['active', null, ''], true) && Carbon::parse($loan->ptp_date)->lt(Carbon::today())) {
             $payload['collection_status'] = 'broken_ptp';
             $payload['ptp_status'] = 'broken';
             $payload['broken_ptp_count'] = ((int) ($loan->broken_ptp_count ?? 0)) + 1;
+        } elseif (in_array($currentCollectionStatus, $preservedManualStatuses, true)) {
+            $payload['collection_status'] = $currentCollectionStatus;
+            if ($daysPastDue > 90 && ! in_array($payload['risk_level'], ['critical', 'fraud_risk'], true)) {
+                $payload['risk_level'] = 'critical';
+            }
+        } elseif ($hasActiveFuturePtp) {
+            $payload['collection_status'] = 'ptp';
+            if ($daysPastDue > 90) {
+                $payload['risk_level'] = 'critical';
+            } elseif ($daysPastDue > 30) {
+                $payload['risk_level'] = 'high_risk';
+            }
         } elseif ($daysPastDue > 180) {
             $payload['collection_status'] = 'legal';
             $payload['risk_level'] = 'critical';
         } elseif ($daysPastDue > 90) {
             $payload['collection_status'] = 'debt_collection';
             $payload['risk_level'] = 'critical';
-        } elseif ((int) ($loan->contact_attempt_count ?? 0) >= 6 && empty($loan->last_contact_result)) {
+        } elseif ((int) ($loan->contact_attempt_count ?? 0) >= 6 && in_array((string) ($loan->last_contact_result ?? ''), ['', 'phone_unreachable', 'unreachable'], true)) {
             $payload['collection_status'] = 'skip_customer';
             $payload['skip_level'] = 'hard_skip';
             $payload['risk_level'] = 'hard_skip';
-        } elseif ((int) ($loan->contact_attempt_count ?? 0) >= 3 && empty($loan->last_contact_result)) {
+        } elseif ((int) ($loan->contact_attempt_count ?? 0) >= 3 && in_array((string) ($loan->last_contact_result ?? ''), ['', 'phone_unreachable', 'unreachable'], true)) {
             $payload['collection_status'] = 'skip_customer';
             $payload['skip_level'] = 'soft_skip';
             $payload['risk_level'] = 'soft_skip';
@@ -284,6 +302,9 @@ class LoanCollectionService
             'active-loans' => $this->whereActiveLoans($query),
             'closed-accounts' => $this->whereClosedAccounts($query),
             'today-collection' => $this->wherePaidToday($query),
+            'contact-history' => $this->whereContactHistory($query),
+            'voice-calls' => $this->whereVoiceCalls($query),
+            'notifications', 'sms-telegram-logs' => $this->whereNotificationLogs($query),
             default => null,
         };
     }
@@ -823,7 +844,8 @@ class LoanCollectionService
 
         $date = DB::connection($this->connection)->table('loan_payment_schedules')
             ->where('loan_id', $loanId)
-            ->whereIn('status', ['pending', 'unpaid', 'partial', 'late'])
+            ->whereIn('status', LoanScheduleAllocationService::OPEN_SCHEDULE_STATUSES)
+            ->when(Schema::connection($this->connection)->hasColumn('loan_payment_schedules', 'deleted_at'), fn ($q) => $q->whereNull('deleted_at'))
             ->whereDate('due_date', '<', Carbon::today()->toDateString())
             ->orderBy('due_date')
             ->value('due_date');
@@ -836,9 +858,72 @@ class LoanCollectionService
         return Schema::connection($this->connection)->hasTable('loan_payment_schedules')
             && DB::connection($this->connection)->table('loan_payment_schedules')
                 ->where('loan_id', $loanId)
-                ->whereIn('status', ['pending', 'unpaid', 'partial', 'late'])
+                ->whereIn('status', LoanScheduleAllocationService::OPEN_SCHEDULE_STATUSES)
+                ->when(Schema::connection($this->connection)->hasColumn('loan_payment_schedules', 'deleted_at'), fn ($q) => $q->whereNull('deleted_at'))
                 ->whereDate('due_date', Carbon::today()->toDateString())
                 ->exists();
+    }
+
+    protected function whereContactHistory($query): void
+    {
+        $query->where(function ($q) {
+            if ($this->hasLoanColumn('last_contact_at')) {
+                $q->whereNotNull('l.last_contact_at');
+            }
+            if ($this->hasLoanColumn('contact_attempt_count')) {
+                $q->orWhere('l.contact_attempt_count', '>', 0);
+            }
+            if (Schema::connection($this->connection)->hasTable('loan_customer_followups')) {
+                $q->orWhereExists(function ($sub) {
+                    $sub->select(DB::raw(1))
+                        ->from('loan_customer_followups as f')
+                        ->whereColumn('f.loan_id', 'l.id');
+                });
+            }
+        });
+    }
+
+    protected function whereVoiceCalls($query): void
+    {
+        $query->where(function ($q) {
+            if ($this->hasLoanColumn('last_contact_result')) {
+                $q->whereNotNull('l.last_contact_result')->where('l.last_contact_result', '!=', '');
+            }
+            if (Schema::connection($this->connection)->hasTable('loan_call_logs')) {
+                $q->orWhereExists(function ($sub) {
+                    $sub->select(DB::raw(1))
+                        ->from('loan_call_logs as cl')
+                        ->whereColumn('cl.loan_id', 'l.id');
+                });
+            }
+        });
+    }
+
+    protected function whereNotificationLogs($query): void
+    {
+        $query->where(function ($q) {
+            $hasAny = false;
+            if (Schema::connection($this->connection)->hasTable('loan_telegram_notifications')) {
+                $hasAny = true;
+                $q->whereExists(function ($sub) {
+                    $sub->select(DB::raw(1))
+                        ->from('loan_telegram_notifications as tn')
+                        ->whereColumn('tn.loan_id', 'l.id');
+                });
+            }
+            if (Schema::connection($this->connection)->hasTable('loan_notifications')) {
+                $method = $hasAny ? 'orWhereExists' : 'whereExists';
+                $hasAny = true;
+                $q->{$method}(function ($sub) {
+                    $sub->select(DB::raw(1))
+                        ->from('loan_notifications as n')
+                        ->whereColumn('n.loan_id', 'l.id');
+                });
+            }
+            if (! $hasAny) {
+                $q->whereRaw('1 = 0');
+            }
+        });
     }
 
     protected function bucket(int $days): string

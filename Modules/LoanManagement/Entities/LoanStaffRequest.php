@@ -110,6 +110,10 @@ class LoanStaffRequest extends BaseLoanModel
 
     public function securityTermLabel(): string
     {
+        if (empty($this->security_term)) {
+            return 'Not selected yet / មិនទាន់ជ្រើសរើស';
+        }
+
         return self::SECURITY_TERMS[$this->security_term] ?? (string) $this->security_term;
     }
 

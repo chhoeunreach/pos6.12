@@ -22,6 +22,8 @@ Route::delete('/quotations/{quotation}', [LoanQuotationController::class, 'destr
 Route::get('/loans/{loan}/contract', [LoanInstallmentListController::class, 'contract'])->middleware('loan.permission:loan_management.loans.view|loan_management.view')->name('loan-management.loans.contract');
 Route::get('/loans/{loan}/settlement', [LoanInstallmentListController::class, 'settlementModal'])->middleware('loan.permission:loan_management.approve|loan_management.loans.approve')->name('loan-management.loans.settlement.modal');
 Route::post('/loans/{loan}/settlement', [LoanInstallmentListController::class, 'processSettlement'])->middleware('loan.permission:loan_management.approve|loan_management.loans.approve')->name('loan-management.loans.settlement.process');
+Route::get('/loans/{loan}/writeoff', [LoanInstallmentListController::class, 'writeOffModal'])->middleware('loan.permission:loan_management.collection.writeoff|loan_management.approve|loan_management.loans.approve')->name('loan-management.loans.writeoff.modal');
+Route::post('/loans/{loan}/writeoff', [LoanInstallmentListController::class, 'processWriteOff'])->middleware('loan.permission:loan_management.collection.writeoff|loan_management.approve|loan_management.loans.approve')->name('loan-management.loans.writeoff.process');
 Route::get('/loans/{loan}/reschedule', [LoanInstallmentListController::class, 'rescheduleModal'])->middleware('loan.permission:loan_management.approve|loan_management.loans.approve')->name('loan-management.loans.reschedule.modal');
 Route::post('/loans/{loan}/reschedule', [LoanInstallmentListController::class, 'processReschedule'])->middleware('loan.permission:loan_management.approve|loan_management.loans.approve')->name('loan-management.loans.reschedule.process');
 Route::get('/loans/{loan}/ptp', [LoanInstallmentListController::class, 'ptpModal'])->middleware('loan.permission:loan_management.collection.view|loan_management.view')->name('loan-management.loans.ptp.modal');
@@ -35,6 +37,7 @@ Route::get('/guarantors', [DashboardController::class, 'guarantorsIndex'])->midd
 Route::get('/reports/portfolio-at-risk', [DashboardController::class, 'portfolioAtRiskReport'])->middleware('loan.permission:loan_management.reports.view|loan_management.view')->name('loan-management.reports.portfolio-at-risk');
 Route::get('/reports/par', [DashboardController::class, 'portfolioAtRiskReport'])->middleware('loan.permission:loan_management.reports.view|loan_management.view')->name('loan-management.reports.par');
 Route::get('/reports/cbc-export', [DashboardController::class, 'cbcExport'])->middleware('loan.permission:loan_management.reports.view|loan_management.view')->name('loan-management.reports.cbc-export');
+Route::get('/reports/profit-loss', [DashboardController::class, 'profitLossReport'])->middleware('loan.permission:loan_management.reports.view|loan_management.view')->name('loan-management.reports.profit-loss');
 
 Route::prefix('staff-requests')->group(function () {
     Route::get('/', [StaffPurchaseRequestController::class, 'index'])

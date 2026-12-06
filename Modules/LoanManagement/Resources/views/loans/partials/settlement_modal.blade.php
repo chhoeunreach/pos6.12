@@ -67,11 +67,11 @@
                 <div class="row">
                     <div class="col-md-6 form-group">
                         <label>Prepayment Fee (If any)</label>
-                        <input type="number" step="0.01" name="prepayment_fee" class="form-control" value="0.00" placeholder="0.00">
+                        <input type="number" step="0.01" min="0" name="prepayment_fee" id="settlement_prepayment_fee" class="form-control" value="0.00" placeholder="0.00">
                     </div>
                     <div class="col-md-6 form-group">
-                        <label>Interest Discount / Rebate</label>
-                        <input type="number" step="0.01" name="interest_discount" class="form-control" value="{{ number_format($futureInterest, 2, '.', '') }}" placeholder="0.00">
+                        <label>Interest Discount / Rebate (Max ${{ number_format($futureInterest, 2) }})</label>
+                        <input type="number" step="0.01" min="0" max="{{ number_format($futureInterest, 2, '.', '') }}" name="interest_discount" id="settlement_interest_discount" class="form-control" value="{{ number_format($futureInterest, 2, '.', '') }}" placeholder="0.00">
                     </div>
                 </div>
 
@@ -92,29 +92,53 @@
 </div>
 
 <script>
-$('#loanSettlementForm').on('submit', function(e) {
-    e.preventDefault();
-    if (!confirm('Are you sure you want to execute early payoff and permanently close this loan?')) return;
+(function($){
+    var totalOutstanding = {{ number_format($principalBalance + $accruedPenalties + $futureInterest, 2, '.', '') }};
+    var maxInterestRebate = {{ number_format($futureInterest, 2, '.', '') }};
 
-    var btn = $('#btnSubmitSettlement').prop('disabled', true);
-    $.ajax({
-        url: $(this).attr('action'),
-        method: 'POST',
-        data: $(this).serialize(),
-        success: function(resp) {
-            btn.prop('disabled', false);
-            if (resp && resp.success) {
-                if (window.toastr) toastr.success(resp.message);
-                $('.modal').modal('hide');
-                window.location.reload();
-            } else {
-                alert(resp.message || 'Error occurred');
-            }
-        },
-        error: function(xhr) {
-            btn.prop('disabled', false);
-            alert(xhr.responseJSON ? xhr.responseJSON.message : 'Error processing settlement');
+    function recalcSettlementTotal() {
+        var fee = parseFloat($('#settlement_prepayment_fee').val() || 0);
+        if (!Number.isFinite(fee) || fee < 0) fee = 0;
+
+        var discount = parseFloat($('#settlement_interest_discount').val() || 0);
+        if (!Number.isFinite(discount) || discount < 0) discount = 0;
+        if (discount > maxInterestRebate) {
+            discount = maxInterestRebate;
+            $('#settlement_interest_discount').val(discount.toFixed(2));
         }
+
+        var required = Math.max(0, totalOutstanding - discount + fee);
+        $('#settlement_amount').val(required.toFixed(2));
+    }
+
+    $('#settlement_prepayment_fee, #settlement_interest_discount').on('input change', recalcSettlementTotal);
+    recalcSettlementTotal();
+
+    $('#loanSettlementForm').on('submit', function(e) {
+        e.preventDefault();
+        recalcSettlementTotal();
+        if (!confirm('Are you sure you want to execute early payoff and permanently close this loan?')) return;
+
+        var btn = $('#btnSubmitSettlement').prop('disabled', true);
+        $.ajax({
+            url: $(this).attr('action'),
+            method: 'POST',
+            data: $(this).serialize(),
+            success: function(resp) {
+                btn.prop('disabled', false);
+                if (resp && resp.success) {
+                    if (window.toastr) toastr.success(resp.message);
+                    $('.modal').modal('hide');
+                    window.location.reload();
+                } else {
+                    alert(resp.message || 'Error occurred');
+                }
+            },
+            error: function(xhr) {
+                btn.prop('disabled', false);
+                alert(xhr.responseJSON ? xhr.responseJSON.message : 'Error processing settlement');
+            }
+        });
     });
-});
+})(jQuery);
 </script>

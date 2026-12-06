@@ -166,17 +166,31 @@ class LoanPenaltyAccrualService
             elseif ($maxDpd > 30) $bucket = '31_60';
             elseif ($maxDpd > 0) $bucket = '1_30';
 
-            $collectionStatus = $loan->collection_status ?? 'active';
+            $collectionStatus = strtolower((string) ($loan->collection_status ?? 'active'));
             $riskLevel = $loan->risk_level ?? 'normal';
+            $preservedStatuses = ['legal', 'repossession', 'blacklisted', 'written_off', 'closed', 'skip_customer'];
+            $hasActivePtp = ! empty($loan->ptp_date)
+                && ($loan->ptp_status ?? '') === 'active'
+                && $loan->ptp_date >= $today;
 
             if ($maxDpd > 90) {
-                $collectionStatus = 'debt_collection';
-                $riskLevel = 'critical';
+                if (! in_array($collectionStatus, $preservedStatuses, true) && ! $hasActivePtp) {
+                    $collectionStatus = 'debt_collection';
+                }
+                if ($riskLevel !== 'fraud_risk') {
+                    $riskLevel = 'critical';
+                }
             } elseif ($maxDpd > 30) {
-                $collectionStatus = 'overdue';
-                $riskLevel = 'high_risk';
+                if (! in_array($collectionStatus, $preservedStatuses, true) && ! $hasActivePtp) {
+                    $collectionStatus = 'overdue';
+                }
+                if (! in_array($riskLevel, ['critical', 'fraud_risk'], true)) {
+                    $riskLevel = 'high_risk';
+                }
             } elseif ($maxDpd > 0) {
-                $collectionStatus = 'overdue';
+                if (! in_array($collectionStatus, $preservedStatuses, true) && ! $hasActivePtp) {
+                    $collectionStatus = 'overdue';
+                }
             }
 
             $loanPayload = [

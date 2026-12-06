@@ -320,14 +320,38 @@ class LoanCustomerController extends Controller
     public function blacklist(Request $request, int $customer)
     {
         $request->validate(['blacklist_status' => 'required|boolean', 'blacklist_reason' => 'nullable|string|max:1000']);
+        $isBlacklisted = $request->boolean('blacklist_status');
+
         DB::connection($this->connection)->table($this->table)->where('id', $customer)->update($this->filterColumns([
-            'blacklist_status' => (int) $request->input('blacklist_status'),
+            'blacklist_status' => (int) $isBlacklisted,
             'blacklist_reason' => $request->input('blacklist_reason'),
-            'blacklist_date' => $request->boolean('blacklist_status') ? now() : null,
-            'blacklist_by' => $request->boolean('blacklist_status') ? auth()->id() : null,
+            'blacklist_date' => $isBlacklisted ? now() : null,
+            'blacklist_by' => $isBlacklisted ? auth()->id() : null,
             'updated_at' => now(),
         ]));
-        $msg = $request->boolean('blacklist_status')
+
+        if (Schema::connection($this->connection)->hasTable('loans')) {
+            $loanCols = Schema::connection($this->connection)->getColumnListing('loans');
+            $loanQuery = DB::connection($this->connection)->table('loans')
+                ->where('customer_id', $customer)
+                ->whereNotIn('status', ['completed', 'closed', 'cancelled', 'written_off']);
+
+            if ($isBlacklisted) {
+                $loanQuery->update(array_intersect_key([
+                    'collection_status' => 'blacklisted',
+                    'blacklisted_at' => now(),
+                    'updated_at' => now(),
+                ], array_flip($loanCols)));
+            } else {
+                $loanQuery->where('collection_status', 'blacklisted')->update(array_intersect_key([
+                    'collection_status' => 'overdue',
+                    'blacklisted_at' => null,
+                    'updated_at' => now(),
+                ], array_flip($loanCols)));
+            }
+        }
+
+        $msg = $isBlacklisted
             ? 'Customer has been added to blacklist.'
             : 'Customer has been removed from blacklist.';
         if ($request->boolean('return_to_blacklist')) {

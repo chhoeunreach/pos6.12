@@ -478,8 +478,9 @@ class LoanDashboardService
             $cards['follow_up_customers'] = (int) $fQ->count();
         }
 
-        if ($this->tableExists('loan_aba_transactions')) {
-            $aba = DB::connection($this->connection)->table('loan_aba_transactions');
+        $abaTable = $this->tableExists('loan_aba_payway_transactions') ? 'loan_aba_payway_transactions' : ($this->tableExists('loan_aba_transactions') ? 'loan_aba_transactions' : null);
+        if ($abaTable) {
+            $aba = DB::connection($this->connection)->table($abaTable);
             $cards['aba_pending'] = (int) (clone $aba)->where('status', 'pending')->count();
             $cards['aba_paid'] = (int) (clone $aba)->where('status', 'paid')->count();
             $cards['aba_failed'] = (int) (clone $aba)->where('status', 'failed')->count();
@@ -747,6 +748,8 @@ class LoanDashboardService
         $hasMethod = $this->columnExists('loan_payment_details', 'method');
         $hasSnapshot = $this->columnExists('loan_payment_details', 'payment_method_snapshot');
         $query = $this->applyPaymentFilters(DB::connection($this->connection)->table('loan_payment_details as d')->join('loan_payments as p', 'p.id', '=', 'd.payment_id'), $filters, 'p')
+            ->when($this->columnExists('loan_payments', 'deleted_at'), fn ($q) => $q->whereNull('p.deleted_at'))
+            ->when($this->columnExists('loan_payments', 'status'), fn ($q) => $q->whereRaw("LOWER(COALESCE(p.status, '')) NOT IN ('cancelled', 'canceled', 'failed', 'void', 'deleted', 'rejected')"))
             ->selectRaw(($hasSnapshot ? 'd.payment_method_snapshot' : 'NULL').' as snapshot_label')
             ->selectRaw(($hasMethod ? 'd.method' : 'NULL').' as method_code')
             ->selectRaw('COALESCE(d.amount_base, 0) as amount');
@@ -941,6 +944,12 @@ class LoanDashboardService
 
     public function getAbaTransactions($filters): array
     {
+        if ($this->tableExists('loan_aba_payway_transactions')) {
+            return DB::connection($this->connection)->table('loan_aba_payway_transactions as t')
+                ->leftJoin('loans as l', 'l.id', '=', 't.loan_id')
+                ->selectRaw('t.id, COALESCE(t.aba_transaction_id, t.merchant_ref_no) as tran_id, COALESCE(l.customer_name_snapshot, t.merchant_ref_no) as customer, t.amount, t.currency, t.status, t.created_at')
+                ->orderByDesc('t.created_at')->limit(50)->get()->map(fn ($r) => (array) $r)->all();
+        }
         if (! $this->tableExists('loan_aba_transactions')) return [];
         return DB::connection($this->connection)->table('loan_aba_transactions')
             ->selectRaw('id, tran_id, customer_name_snapshot as customer, amount, currency, status, created_at')
@@ -1197,6 +1206,30 @@ class LoanDashboardService
             } elseif ($this->columnExists('loan_payments', 'payment_method_snapshot')) {
                 $query->where($prefix.'payment_method_snapshot', $filters['payment_method_snapshot']);
             }
+        }
+        $needsLoanScope = ! empty($filters['business_location_id']) || ! empty($filters['loan_status']) || ! empty($filters['collector_id']);
+        if ($needsLoanScope && $this->tableExists('loans')) {
+            $query->whereExists(function ($sub) use ($filters, $prefix) {
+                $sub->select(DB::raw(1))
+                    ->from('loans as lf')
+                    ->whereColumn('lf.id', $prefix . 'loan_id');
+                if (! empty($filters['business_location_id']) && $this->columnExists('loans', 'business_location_id')) {
+                    $sub->where('lf.business_location_id', (int) $filters['business_location_id']);
+                }
+                if (! empty($filters['loan_status']) && $this->columnExists('loans', 'status')) {
+                    $sub->where('lf.status', $filters['loan_status']);
+                }
+                if (! empty($filters['collector_id'])) {
+                    if ($this->columnExists('loans', 'assigned_collector_id') && $this->columnExists('loans', 'collector_id')) {
+                        $sub->where(function ($cq) use ($filters) {
+                            $cq->where('lf.assigned_collector_id', (int) $filters['collector_id'])
+                                ->orWhere('lf.collector_id', (int) $filters['collector_id']);
+                        });
+                    } elseif ($this->columnExists('loans', 'collector_id')) {
+                        $sub->where('lf.collector_id', (int) $filters['collector_id']);
+                    }
+                }
+            });
         }
         return $query;
     }

@@ -40,6 +40,7 @@ return [
             ['label' => 'High-Risk Customers', 'km' => 'អតិថិជនហានិភ័យខ្ពស់', 'icon' => 'fa fa-exclamation-triangle', 'route' => 'loan-management.risk.page', 'params' => ['page' => 'high-risk-customers'], 'can' => 'loan_management.collection.view|loan_management.view'],
             ['label' => 'Fraud Risk', 'km' => 'ហានិភ័យក្លែងបន្លំ', 'icon' => 'fa fa-shield', 'route' => 'loan-management.risk.page', 'params' => ['page' => 'fraud-risk'], 'can' => 'loan_management.collection.view|loan_management.view'],
             ['label' => 'Legal Cases', 'km' => 'ករណីផ្លូវច្បាប់', 'icon' => 'fa fa-balance-scale', 'route' => 'loan-management.risk.page', 'params' => ['page' => 'legal-cases'], 'can' => 'loan_management.collection.view|loan_management.view'],
+            ['label' => 'Blacklisted Loans', 'km' => 'កម្ចីក្នុងបញ្ជីខ្មៅ', 'icon' => 'fa fa-ban', 'route' => 'loan-management.risk.page', 'params' => ['page' => 'blacklisted-customers'], 'can' => 'loan_management.collection.view|loan_management.view'],
             ['label' => 'Repossessions', 'km' => 'ការដកហូតទ្រព្យ', 'icon' => 'fa fa-briefcase', 'route' => 'loan-management.risk.page', 'params' => ['page' => 'repossessions'], 'can' => 'loan_management.collection.view|loan_management.view'],
         ]],
         ['key' => 'communication', 'label' => 'Communication & Tracking', 'km' => 'ទំនាក់ទំនង និងតាមដាន', 'items' => [
@@ -55,6 +56,7 @@ return [
             ['label' => 'Daily Summary', 'km' => 'សង្ខេបប្រចាំថ្ងៃ', 'icon' => 'fa fa-calendar', 'route' => 'loan-management.reports.daily-loan-summary', 'can' => $reports],
             ['label' => 'Monthly Summary', 'km' => 'សង្ខេបប្រចាំខែ', 'icon' => 'fa fa-calendar', 'route' => 'loan-management.reports.monthly-loan-summary', 'can' => $reports],
             ['label' => 'Yearly Summary', 'km' => 'សង្ខេបប្រចាំឆ្នាំ', 'icon' => 'fa fa-calendar', 'route' => 'loan-management.reports.yearly-loan-summary', 'can' => $reports],
+            ['label' => 'Profit & Loss (P&L)', 'km' => 'របាយការណ៍ចំណេញ និង ខាត', 'icon' => 'fa fa-balance-scale', 'route' => 'loan-management.reports.profit-loss', 'active_routes' => ['loan-management.reports.profit-loss*'], 'can' => $reports],
             ['label' => 'Collection Performance', 'km' => 'លទ្ធផលប្រមូលប្រាក់', 'icon' => 'fa fa-line-chart', 'route' => 'loan-management.collection.reports', 'active_routes' => ['loan-management.collection.report*'], 'can' => 'loan_management.reports.view|loan_management.view'],
             ['label' => 'Payment Analysis', 'km' => 'វិភាគការបង់ប្រាក់', 'icon' => 'fa fa-credit-card', 'route' => 'loan-management.reports.payments', 'active_routes' => ['loan-management.reports.payments', 'loan-management.reports.payment-summary-by-type', 'loan-management.aba*'], 'can' => 'loan_management.reports.view|loan_management.view'],
             ['label' => 'Portfolio at Risk', 'km' => 'ហានិភ័យផលប័ត្រ', 'icon' => 'fa fa-pie-chart', 'route' => 'loan-management.reports.portfolio-at-risk', 'active_routes' => ['loan-management.reports.portfolio-at-risk', 'loan-management.reports.par'], 'can' => $reports],
