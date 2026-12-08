@@ -214,6 +214,39 @@
                     </div>
                 </div>
 
+                <div class="form-group" id="nc_rule_group_template" style="display:none;">
+                    <label for="nc_rule_template_id">Message template <span class="tw-text-xs tw-text-gray-400">(optional)</span></label>
+                    <select class="form-control" id="nc_rule_template_id"></select>
+                    <p class="help-block tw-text-xs">Default = the active template of this event (Templates tab).
+                        <br>លំនាំដើម = Template សកម្មរបស់ព្រឹត្តិការណ៍នេះ (tab Templates)។</p>
+                    <div class="help-block text-danger nc-rule-error" data-error-for="template_id" style="display:none;"></div>
+                </div>
+
+                <div class="form-group" id="nc_rule_group_schedule" style="display:none;">
+                    <label>Send time <span class="tw-text-xs tw-text-gray-400">(optional)</span></label>
+                    <div class="row">
+                        <div class="col-xs-6" id="nc_rule_weekday_wrap" style="display:none;">
+                            <select class="form-control" id="nc_rule_schedule_weekday">
+                                <option value="">Day from Settings</option>
+                                <option value="1">Monday</option>
+                                <option value="2">Tuesday</option>
+                                <option value="3">Wednesday</option>
+                                <option value="4">Thursday</option>
+                                <option value="5">Friday</option>
+                                <option value="6">Saturday</option>
+                                <option value="7">Sunday</option>
+                            </select>
+                        </div>
+                        <div class="col-xs-6">
+                            <input type="time" class="form-control" id="nc_rule_schedule_time" placeholder="HH:MM">
+                        </div>
+                    </div>
+                    <p class="help-block tw-text-xs">Empty = the time in Settings. Used only when this report is sent with Rules (Compare › Who sends).
+                        <br>ទុកទទេ = ម៉ោងក្នុង Settings។ ប្រើតែពេលរបាយការណ៍នេះផ្ញើតាម Rules ប៉ុណ្ណោះ។</p>
+                    <div class="help-block text-danger nc-rule-error" data-error-for="schedule_time" style="display:none;"></div>
+                    <div class="help-block text-danger nc-rule-error" data-error-for="schedule_weekday" style="display:none;"></div>
+                </div>
+
                 <div class="form-group" id="nc_rule_group_note">
                     <label for="nc_rule_note">Note</label>
                     <textarea class="form-control" id="nc_rule_note" rows="2" maxlength="1000" placeholder="Optional note"></textarea>
@@ -283,6 +316,7 @@ $(document).ready(function () {
     var eventsMap = @json($events);
     var conditionTypes = @json($conditionTypes);
     var destinationsList = @json($destinations);
+    var templatesList = @json($templates);
     var urls = {
         list: @json(route('notificationcenter.rules.list')),
         store: @json(route('notificationcenter.rules.store')),
@@ -484,6 +518,9 @@ $(document).ready(function () {
         }
 
         var condHtml = '<span class="tw-text-sm tw-text-gray-700">' + escapeHtml(r.conditions_summary || 'No conditions') + '</span>';
+        if (r.schedule_summary) {
+            condHtml += '<div class="tw-mt-1"><span class="label label-default"><i class="fa fa-clock-o"></i> ' + escapeHtml(r.schedule_summary) + '</span></div>';
+        }
 
         var destHtml = '';
         var dests = r.destinations || [];
@@ -664,6 +701,34 @@ $(document).ready(function () {
         }
     }
 
+    function syncTemplateOptions(selectedId) {
+        var key = $('#nc_rule_event_key').val() || '';
+        var ev = eventDef(key);
+        var $sel = $('#nc_rule_template_id');
+        var list = (templatesList || []).filter(function (t) { return t.event_key === key; });
+        if (!ev || !ev.templates) {
+            $sel.html('');
+            $('#nc_rule_group_template').hide();
+            return;
+        }
+        var html = '<option value="">Default template</option>';
+        list.forEach(function (t) {
+            html += '<option value="' + escapeHtml(String(t.id)) + '">' + escapeHtml(t.title || ('#' + t.id)) + '</option>';
+        });
+        $sel.html(html);
+        if (selectedId && list.some(function (t) { return String(t.id) === String(selectedId); })) {
+            $sel.val(String(selectedId));
+        }
+        $('#nc_rule_group_template').show();
+    }
+
+    function syncScheduleAvailability() {
+        var ev = eventDef($('#nc_rule_event_key').val());
+        var schedule = ev ? (ev.schedule || null) : null;
+        $('#nc_rule_group_schedule').toggle(!!schedule);
+        $('#nc_rule_weekday_wrap').toggle(schedule === 'weekly');
+    }
+
     // ---------------------- Modal (add/edit) ----------------------
 
     function resetRuleModal() {
@@ -677,6 +742,11 @@ $(document).ready(function () {
         $('#nc_rule_send_pdf').prop('checked', false).prop('disabled', false);
         $('#nc_rule_is_active').prop('checked', true);
         $('#nc_rule_pdf_hint').hide();
+        $('#nc_rule_schedule_time').val('');
+        $('#nc_rule_schedule_weekday').val('');
+        $('#nc_rule_group_schedule').hide();
+        $('#nc_rule_template_id').html('');
+        $('#nc_rule_group_template').hide();
         $('#nc_rule_dest_search').val('');
         $('.nc-rule-dest-cb').prop('checked', false);
         $('.nc-rule-dest-item').show();
@@ -703,6 +773,10 @@ $(document).ready(function () {
 
         renderConditions(rule.event_key || '', rule.conditions || {});
         syncPdfAvailability();
+        syncScheduleAvailability();
+        syncTemplateOptions(rule.template_id || null);
+        $('#nc_rule_schedule_time').val(rule.schedule_time || '');
+        $('#nc_rule_schedule_weekday').val(rule.schedule_weekday ? String(rule.schedule_weekday) : '');
         // re-apply pdf checked state after sync (sync may uncheck/disable if not supported)
         if (eventDef(rule.event_key) && eventDef(rule.event_key).supports_pdf) {
             $('#nc_rule_send_pdf').prop('checked', !!rule.send_pdf);
@@ -737,6 +811,9 @@ $(document).ready(function () {
             send_pdf: $('#nc_rule_send_pdf').is(':checked') ? 1 : 0,
             is_active: $('#nc_rule_is_active').is(':checked') ? 1 : 0,
             note: $.trim($('#nc_rule_note').val()),
+            schedule_time: $.trim($('#nc_rule_schedule_time').val() || '').substring(0, 5),
+            schedule_weekday: $('#nc_rule_schedule_weekday').val() || '',
+            template_id: $('#nc_rule_template_id').val() || '',
             destination_ids: collectDestinationIds(),
             conditions: collectConditions()
         };
@@ -1034,6 +1111,8 @@ $(document).ready(function () {
             $('#nc_rule_event_desc').text(ev ? (ev.description || '') : '');
             renderConditions(key, null);
             syncPdfAvailability();
+            syncScheduleAvailability();
+            syncTemplateOptions(null);
         });
 
         $('#nc_rule_dest_search').on('input', function () {

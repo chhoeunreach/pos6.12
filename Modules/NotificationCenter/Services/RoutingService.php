@@ -63,6 +63,17 @@ class RoutingService
             ['mode' => $mode, 'switched_by' => $userId, 'switched_at' => now(), 'updated_at' => now(), 'created_at' => now()]
         );
         unset($this->cache[$businessId.':'.$eventKey]);
+
+        // Switching a report to Rules after the Groups already sent it today: rules with their own
+        // time start tomorrow, so the same report is not sent twice today.
+        if ($mode === self::RULES && in_array($eventKey, ['stock_report_daily', 'stock_report_weekly'], true)) {
+            $period = $eventKey === 'stock_report_weekly' ? 'weekly' : 'daily';
+            $today = now()->toDateString();
+            if (\Modules\NotificationCenter\Entities\NotificationSetting::getValue("stock_report_{$period}_last_run") === $today) {
+                NotificationRule::forBusiness($businessId)->forEvent($eventKey)->whereNotNull('schedule_time')
+                    ->update(['last_sent_on' => $today]);
+            }
+        }
         Log::info('NotificationCenter routing switched', compact('businessId', 'eventKey', 'mode', 'userId'));
     }
 
@@ -120,6 +131,7 @@ class RoutingService
             'message_thread_id' => $d['message_thread_id'] ?: null,
             'send_text' => (bool) $d['send_text'],
             'send_pdf' => (bool) $d['send_pdf'],
+            'template_id' => $d['template_id'] ?? null,
         ], $this->rules->match($eventKey, $businessId, $payload)['destinations']);
     }
 }

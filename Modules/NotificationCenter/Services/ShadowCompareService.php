@@ -95,7 +95,7 @@ class ShadowCompareService
                 }
 
                 $rules = [];
-                foreach ($this->rules->reportTargets($eventKey, $businessId) as $t) {
+                foreach ($this->rules->reportTargets($eventKey, $businessId, null, true) as $t) {
                     foreach ($t->rule_ids as $ruleId) {
                         $this->addTarget($rules, (string) $t->chat_id, (int) $t->message_thread_id, $t->location_id,
                             (bool) $t->send_text, (bool) $t->send_pdf, 'rule_ids', $ruleId);

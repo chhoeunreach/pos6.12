@@ -43,6 +43,10 @@ class NotificationEventRegistry
             'conditions' => $conditions,
             'placeholders' => array_values((array) ($definition['placeholders'] ?? [])),
             'supports_pdf' => (bool) ($definition['supports_pdf'] ?? false),
+            // 'daily' | 'weekly' | null: the rule may set its own send time (and weekday for weekly).
+            'schedule' => in_array($definition['schedule'] ?? null, ['daily', 'weekly'], true) ? $definition['schedule'] : null,
+            // The message comes from a Template (Templates tab), so a rule may pick its own template.
+            'templates' => (bool) ($definition['templates'] ?? true),
             // How a rule with no branch condition behaves, shown in the UI.
             'empty_conditions_hint' => (string) ($definition['empty_conditions_hint'] ?? 'No conditions = every occurrence.'),
         ];
@@ -86,7 +90,9 @@ class NotificationEventRegistry
         $this->register('stock_report_daily', [
             'label' => 'Stock Report – Daily',
             'module' => 'Reports',
-            'description' => 'Daily stock report (purchases, sales, transfers, stock) at the time set in Settings.',
+            'description' => 'Daily stock report (purchases, sales, transfers, stock) at the time set in Settings, or at the rule\'s own time.',
+            'schedule' => 'daily',
+            'templates' => false,
             'conditions' => ['location_ids'],
             'supports_pdf' => true,
             'empty_conditions_hint' => 'No branch selected = full report of all branches (for the boss).',
@@ -95,7 +101,9 @@ class NotificationEventRegistry
         $this->register('stock_report_weekly', [
             'label' => 'Stock Report – Weekly',
             'module' => 'Reports',
-            'description' => 'Weekly stock report (last 7 days) on the day/time set in Settings.',
+            'description' => 'Weekly stock report (last 7 days) on the day/time set in Settings, or on the rule\'s own day/time.',
+            'schedule' => 'weekly',
+            'templates' => false,
             'conditions' => ['location_ids'],
             'supports_pdf' => true,
             'empty_conditions_hint' => 'No branch selected = full report of all branches (for the boss).',

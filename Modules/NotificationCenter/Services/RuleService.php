@@ -54,8 +54,11 @@ class RuleService
                         'send_text' => false,
                         'send_pdf' => false,
                         'rule_ids' => [],
+                        'template_id' => null,
                     ];
                 }
+                // Same chat from several rules: the first rule (lowest id) with a template decides.
+                $destinations[$key]['template_id'] = $destinations[$key]['template_id'] ?? ($rule->template_id ?: null);
                 $destinations[$key]['send_text'] = $destinations[$key]['send_text'] || $rule->send_text;
                 $destinations[$key]['send_pdf'] = $destinations[$key]['send_pdf'] || $rule->send_pdf;
                 $destinations[$key]['rule_ids'][] = $rule->id;
@@ -86,9 +89,12 @@ class RuleService
      *
      * @return array<int, object> {id:null, rule_ids, destination_id, business_id, chat_id, message_thread_id, location_id, send_text, send_pdf}
      */
-    public function reportTargets(string $eventKey, int $businessId): array
+    public function reportTargets(string $eventKey, int $businessId, ?int $onlyRuleId = null, bool $includeOwnTime = false): array
     {
+        // The Settings-time run skips rules with their own time; those are sent by runRuleSchedules().
         $rules = NotificationRule::forBusiness($businessId)->active()->forEvent($eventKey)
+            ->when($onlyRuleId, fn ($q) => $q->where('id', $onlyRuleId))
+            ->when(! $onlyRuleId && ! $includeOwnTime, fn ($q) => $q->whereNull('schedule_time'))
             ->with(['destinations' => fn ($q) => $q->where('nc_destinations.business_id', $businessId)->where('is_active', true)])
             ->orderBy('id')->get();
         $validLocations = DB::table('business_locations')->where('business_id', $businessId)->pluck('id')->map(fn ($id) => (int) $id)->all();
@@ -246,6 +252,12 @@ class RuleService
             'event_known' => (bool) $event,
             'conditions' => (object) $conditions,
             'conditions_summary' => $summary ? implode(' · ', $summary) : ($event['empty_conditions_hint'] ?? 'No conditions'),
+            'template_id' => $r->template_id,
+            'schedule_time' => $r->schedule_time,
+            'schedule_weekday' => $r->schedule_weekday,
+            'schedule_summary' => $r->schedule_time
+                ? (($r->schedule_weekday ? ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][$r->schedule_weekday].' ' : '').$r->schedule_time)
+                : null,
             'send_text' => $r->send_text,
             'send_pdf' => $r->send_pdf,
             'is_active' => $r->is_active,

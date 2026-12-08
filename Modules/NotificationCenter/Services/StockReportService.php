@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Modules\NotificationCenter\Entities\NotificationGroup;
 use Modules\NotificationCenter\Entities\NotificationLog;
+use Modules\NotificationCenter\Entities\NotificationRule;
 use Modules\NotificationCenter\Entities\NotificationSetting;
 
 /**
@@ -121,7 +122,88 @@ class StockReportService
             $status['weekly'] = $this->runOncePerDay('weekly', $today);
         }
 
+        try {
+            $ruleStatus = $this->runRuleSchedules($now);
+            if ($ruleStatus) {
+                $status['rules'] = $ruleStatus;
+            }
+        } catch (\Throwable $e) {
+            Log::error('StockReport rule schedules failed: '.$e->getMessage());
+        }
+
         return array_filter($status);
+    }
+
+    /**
+     * Phase 5a: stock-report rules with their own time, for businesses that send the report with Rules.
+     * Each rule is claimed for the day with an atomic update before sending (never twice a day);
+     * when nothing could be sent the claim is released so a later tick retries (max 3 a day).
+     */
+    public function runRuleSchedules(?Carbon $now = null): ?string
+    {
+        $now = $now ?: Carbon::now();
+        $today = $now->toDateString();
+        $settings = static::settings();
+        $routing = app(RoutingService::class);
+        $lines = [];
+
+        foreach (['daily', 'weekly'] as $period) {
+            $eventKey = static::moduleFor($period);
+            $businesses = $routing->rulesBusinesses($eventKey);
+            if (! $businesses) {
+                continue;
+            }
+
+            $rules = NotificationRule::query()->whereIn('business_id', $businesses)->active()->forEvent($eventKey)
+                ->whereNotNull('schedule_time')
+                ->where(fn ($q) => $q->whereNull('last_sent_on')->orWhere('last_sent_on', '<>', $today))
+                ->orderBy('id')->get();
+
+            foreach ($rules as $rule) {
+                if ($period === 'weekly'
+                    && (int) $now->dayOfWeekIso !== (int) ($rule->schedule_weekday ?: $settings['stock_report_weekly_day'])) {
+                    continue;
+                }
+                if (! $this->timeReached($now, $rule->schedule_time)) {
+                    continue;
+                }
+
+                [$attemptDay, $attempts] = array_pad(explode('|', (string) $rule->schedule_attempts), 2, 0);
+                $attempts = $attemptDay === $today ? (int) $attempts : 0;
+                if ($attempts >= self::MAX_DAILY_ATTEMPTS) {
+                    continue;
+                }
+
+                $claimed = NotificationRule::where('id', $rule->id)
+                    ->where(fn ($q) => $q->whereNull('last_sent_on')->orWhere('last_sent_on', '<>', $today))
+                    ->where(fn ($q) => $rule->schedule_attempts === null
+                        ? $q->whereNull('schedule_attempts')
+                        : $q->where('schedule_attempts', $rule->schedule_attempts))
+                    ->update(['last_sent_on' => $today, 'schedule_attempts' => $today.'|'.($attempts + 1)]);
+                if ($claimed !== 1) {
+                    continue; // another tick took it
+                }
+
+                try {
+                    $targets = app(RuleService::class)->reportTargets($eventKey, (int) $rule->business_id, (int) $rule->id);
+                    $result = $this->send($period, [
+                        'business_id' => (int) $rule->business_id,
+                        'targets' => $targets,
+                        'date' => $now->copy()->subDay()->toDateString(), // same clock as the claim
+                    ]);
+                } catch (\Throwable $e) {
+                    $result = ['sent' => 0, 'failed' => 1, 'errors' => [$e->getMessage()]];
+                    Log::error("StockReport rule #{$rule->id} failed: ".$e->getMessage());
+                }
+
+                if (($result['sent'] ?? 0) === 0 && ($result['failed'] ?? 0) > 0) {
+                    NotificationRule::where('id', $rule->id)->update(['last_sent_on' => null]); // retry later
+                }
+                $lines[] = "rule#{$rule->id} ".$this->summarize($result);
+            }
+        }
+
+        return $lines ? implode('; ', $lines) : null;
     }
 
     /** Max scheduled attempts per day when nothing could be sent (e.g. DB / network down). */
@@ -150,7 +232,7 @@ class StockReportService
         NotificationSetting::setValue($lastKey, $today);
 
         try {
-            $result = $this->send($period);
+            $result = $this->send($period, ['scheduled' => true]);
         } catch (\Throwable $e) {
             $result = ['groups' => 0, 'sent' => 0, 'failed' => 1, 'errors' => [$e->getMessage()]];
             Log::error("StockReport scheduled $period failed: ".$e->getMessage());
@@ -195,7 +277,10 @@ class StockReportService
         $moduleType = static::moduleFor($period);
         [$start, $end] = static::resolveRange($period, $options['date'] ?? null);
 
-        if (! empty($options['chat_id'])) {
+        if (isset($options['targets'])) {
+            // Per-rule schedule: the targets of one rule, already resolved (no Groups, no compare).
+            $groups = collect($options['targets']);
+        } elseif (! empty($options['chat_id'])) {
             $groups = collect([(object) [
                 'id' => null,
                 'chat_id' => $options['chat_id'],
@@ -314,7 +399,17 @@ class StockReportService
 
         $ruleTargets = collect();
         foreach ($switched as $businessId) {
-            foreach (app(RuleService::class)->reportTargets($moduleType, $businessId) as $t) {
+            // Settings-time scheduler: rules with their own time are sent by runRuleSchedules().
+            // Send now / CLI: every active rule.
+            $scheduled = ! empty($options['scheduled']);
+            $targets = app(RuleService::class)->reportTargets($moduleType, $businessId, null, ! $scheduled);
+            if ($scheduled && empty($options['dry_run'])) {
+                // #1: rules sent now count as sent today, so giving one its own time later today
+                // does not send the same report again.
+                NotificationRule::forBusiness($businessId)->active()->forEvent($moduleType)->whereNull('schedule_time')
+                    ->update(['last_sent_on' => now()->toDateString()]);
+            }
+            foreach ($targets as $t) {
                 $ruleTargets->push($t);
             }
         }

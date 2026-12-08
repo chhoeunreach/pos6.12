@@ -66,6 +66,20 @@ class NotificationService
         }
 
         $message = $this->buildMessage($moduleType, $data);
+        // Phase 5b: a rule can pick its own template; unknown/inactive → the default message.
+        $messages = [];
+        $messageFor = function (array $recipient) use (&$messages, $message, $moduleType, $data) {
+            $tid = (int) ($recipient['template_id'] ?? 0);
+            if ($tid <= 0) {
+                return $message;
+            }
+            if (! array_key_exists($tid, $messages)) {
+                $template = NotificationTemplate::active()->forModule($moduleType)->whereKey($tid)->first();
+                $messages[$tid] = $template ? $this->interpolate($template->message_template, $data) : $message;
+            }
+
+            return $messages[$tid];
+        };
         $pdfPath = null;
 
         if (empty($options['skip_pdf'])) {
@@ -77,7 +91,7 @@ class NotificationService
             foreach ($recipients as $recipient) {
                 SendNotificationJob::dispatch(
                     $recipient,
-                    $message,
+                    $messageFor($recipient),
                     $pdfPath,
                     $moduleType,
                     $data,
@@ -97,7 +111,12 @@ class NotificationService
             ];
         }
 
-        return $this->sendSync($recipients, $message, $pdfPath, $moduleType, $data);
+        $results = [];
+        foreach ($recipients as $recipient) {
+            $results[] = $this->sendToRecipient($recipient, $messageFor($recipient), $pdfPath, $moduleType, $data);
+        }
+
+        return ['success' => true, 'queued' => false, 'results' => $results];
     }
 
     /**

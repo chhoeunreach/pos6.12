@@ -18,6 +18,8 @@ class NotificationRule extends Model
         'send_text' => 'boolean',
         'send_pdf' => 'boolean',
         'is_active' => 'boolean',
+        'schedule_weekday' => 'integer',
+        'last_sent_on' => 'date',
     ];
 
     public function destinations()
