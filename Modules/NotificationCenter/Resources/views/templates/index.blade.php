@@ -2,8 +2,12 @@
 @section('title', 'Notification Templates')
 @section('content')
 <div class="tw-px-3 lg:tw-px-5 tw-mx-auto tw-max-w-7xl">
-    <div class="tw-flex tw-items-center tw-justify-between tw-mb-3">
-        <h1 class="tw-text-lg tw-font-semibold tw-text-gray-800">Notification Templates</h1>
+    @include('notificationcenter::partials.nav')
+    <div class="nc-page-head">
+        <div>
+            <h1 class="nc-page-title">Notification Templates</h1>
+            <p class="nc-page-sub">Message layouts with placeholders, shared by every business.</p>
+        </div>
         @if(\Modules\NotificationCenter\Services\PlatformAdmin::check())
         <button type="button" class="tw-dw-btn tw-dw-btn-sm tw-dw-btn-primary" id="nt_new_btn">+ New Template</button>
         @else
@@ -32,7 +36,9 @@
                         @if(\Modules\NotificationCenter\Services\PlatformAdmin::check())
                         <button type="button" class="tw-dw-btn tw-dw-btn-xs tw-dw-btn-outline tw-dw-btn-info nt-edit-btn"
                                 data-template="{{ json_encode(['id' => $template->id, 'title' => $template->title, 'module_type' => $template->module_type, 'message_template' => $template->message_template, 'pdf_template_view' => (string) $template->pdf_template_view, 'active' => (bool) $template->active], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) }}">Edit</button>
-                        <form action="{{ route('notificationcenter.templates.destroy', $template->id) }}" method="POST" class="tw-inline" onsubmit="return confirm('Delete this template?')">
+                        <form action="{{ route('notificationcenter.templates.destroy', $template->id) }}" method="POST" class="tw-inline"
+                              data-nc-confirm="Delete the template {{ $template->title }}? Rules that use it go back to the default message."
+                              data-nc-confirm-title="Delete template">
                             @csrf @method('DELETE')
                             <button type="submit" class="tw-dw-btn tw-dw-btn-xs tw-dw-btn-outline tw-dw-btn-error">Delete</button>
                         </form>

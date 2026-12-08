@@ -47,6 +47,8 @@ class NotificationGroupController extends Controller
         $open_form = null;
         if (request()->boolean('new')) {
             $open_form = 'new';
+        } elseif (request()->boolean('manage')) {
+            $open_form = 'manage';
         } elseif (is_string($edit = request()->query('edit')) && ctype_digit($edit)) {
             $open_form = (int) $edit;
         }

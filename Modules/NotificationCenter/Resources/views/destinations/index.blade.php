@@ -4,10 +4,10 @@
 <div class="tw-px-3 lg:tw-px-5 tw-mx-auto tw-max-w-7xl">
     @include('notificationcenter::partials.nav')
 
-    <div class="tw-flex tw-items-center tw-justify-between tw-mb-3 tw-flex-wrap tw-gap-2">
+    <div class="nc-page-head">
         <div>
-            <h1 class="tw-text-lg tw-font-semibold tw-text-gray-800 tw-mb-0">Telegram Destinations</h1>
-            <p class="tw-text-sm tw-text-gray-500 tw-mt-1 tw-mb-0">បញ្ចូល Telegram Group / Channel ម្ដងគត់ ហើយប្រើវាឡើងវិញក្នុងច្បាប់ (Rules)។</p>
+            <h1 class="nc-page-title">Telegram Destinations</h1>
+            <p class="nc-page-sub">បញ្ចូល Telegram Group / Channel ម្ដងគត់ ហើយប្រើវាឡើងវិញក្នុងច្បាប់ (Rules)។</p>
         </div>
         @if($canManage)
         <div class="tw-flex tw-items-center tw-gap-2">
@@ -535,8 +535,13 @@ $(document).ready(function () {
         });
     }
 
-    function doImport() {
-        if (!confirm('Import destinations from existing Notification Groups? Existing destinations will be skipped.')) {
+    function doImport(confirmed) {
+        if (confirmed !== true) {
+            ncConfirm({
+                title: 'Import from Groups',
+                message: 'Import destinations from the existing Telegram Groups? Destinations that already exist are skipped.',
+                confirmText: 'Import', type: 'primary'
+            }, function () { doImport(true); });
             return;
         }
         var $btn = $('#nc_dest_import_btn');
@@ -576,10 +581,15 @@ $(document).ready(function () {
         });
     }
 
-    function doTest(id) {
+    function doTest(id, confirmed) {
         var d = findDestination(id);
         var name = d ? d.name : ('#' + id);
-        if (!confirm('Send a real test message to "' + name + '"?')) {
+        if (confirmed !== true) {
+            ncConfirm({
+                title: 'Send test message',
+                message: 'Send a real test message to "' + name + '"?',
+                confirmText: 'Send test', type: 'primary'
+            }, function () { doTest(id, true); });
             return;
         }
         var $btn = $('.nc-dest-test[data-id="' + id + '"]');
@@ -625,10 +635,14 @@ $(document).ready(function () {
         });
     }
 
-    function doDelete(id) {
+    function doDelete(id, confirmed) {
         var d = findDestination(id);
         var name = d ? d.name : ('#' + id);
-        if (!confirm('Delete destination "' + name + '"?\n\nThis only removes the destination. Legacy notification groups are NOT affected.')) {
+        if (confirmed !== true) {
+            ncConfirm({
+                title: 'Delete destination',
+                message: 'Delete the destination "' + name + '"?\n\nThis only removes the destination. Legacy Telegram Groups are not affected.'
+            }, function () { doDelete(id, true); });
             return;
         }
         var $btn = $('.nc-dest-delete[data-id="' + id + '"]');
@@ -653,7 +667,7 @@ $(document).ready(function () {
 
     // Events
     $('#nc_dest_add_btn').on('click', openAddModal);
-    $('#nc_dest_import_btn').on('click', doImport);
+    $('#nc_dest_import_btn').on('click', function () { doImport(); });
     $('#nc_dest_save_btn').on('click', saveDestination);
 
     $('#nc_dest_filter_search').on('input', renderTable);

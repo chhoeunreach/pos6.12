@@ -12,12 +12,10 @@ use Modules\NotificationCenter\Services\GroupDirectionService;
  */
 class GroupDirectionController extends Controller
 {
+    /** Managed in the "Manage Group" modal on the Groups page; this URL opens it there. */
     public function index()
     {
-        $directions = GroupDirectionService::all();
-        $usage = GroupDirectionService::usage();
-
-        return view('notificationcenter::directions.index', compact('directions', 'usage'));
+        return redirect()->route('notificationcenter.groups.index', ['manage' => 1]);
     }
 
     /**

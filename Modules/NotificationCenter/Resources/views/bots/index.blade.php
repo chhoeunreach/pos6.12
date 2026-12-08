@@ -4,10 +4,10 @@
 <div class="tw-px-3 lg:tw-px-5 tw-mx-auto tw-max-w-7xl">
     @include('notificationcenter::partials.nav')
 
-    <div class="tw-flex tw-items-center tw-justify-between tw-mb-3 tw-flex-wrap tw-gap-2">
+    <div class="nc-page-head">
         <div>
-            <h1 class="tw-text-lg tw-font-semibold tw-text-gray-800 tw-mb-0">Telegram Bots</h1>
-            <p class="tw-text-sm tw-text-gray-500 tw-mt-1 tw-mb-0">បន្ថែម Bot ផ្ទាល់ខ្លួនរបស់អាជីវកម្ម ហើយជ្រើស Bot សម្រាប់ Destination នីមួយៗ។ ទុកទទេ = Bot មេ ក្នុង Settings។</p>
+            <h1 class="nc-page-title">Telegram Bots</h1>
+            <p class="nc-page-sub">បន្ថែម Bot ផ្ទាល់ខ្លួនរបស់អាជីវកម្ម ហើយជ្រើស Bot សម្រាប់ Destination នីមួយៗ។ ទុកទទេ = Bot មេ ក្នុង Settings។</p>
         </div>
         <div class="tw-flex tw-items-center tw-gap-2 tw-flex-wrap">
             @if($canManage)
@@ -344,14 +344,22 @@ $(document).ready(function () {
             });
         });
 
-        $('#nc_bots_tbody').on('click', '.nc-bot-delete', function () {
+        $('#nc_bots_tbody').on('click', '.nc-bot-delete', function onBotDelete(e, confirmed) {
             var $btn = $(this);
             var id = String($btn.attr('data-id') || '');
             var bot = botsById[id];
             if (!id) { return; }
 
             var nameLabel = bot && bot.name ? String(bot.name) : 'this bot';
-            if (!window.confirm('Delete bot "' + nameLabel + '"?')) {
+            if (!confirmed) {
+                ncConfirm({
+                    title: 'Delete bot',
+                    message: 'Delete the bot "' + nameLabel + '"? A bot still used by a destination cannot be deleted.'
+                }, function () {
+                    // The list may have been redrawn while the dialog was open: use the button that is there now.
+                    var $live = $('#nc_bots_tbody .nc-bot-delete').filter(function () { return String($(this).attr('data-id')) === id; });
+                    onBotDelete.call(($live.length ? $live : $btn)[0], null, true);
+                });
                 return;
             }
 

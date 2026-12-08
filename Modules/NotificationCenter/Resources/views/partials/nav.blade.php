@@ -1,5 +1,6 @@
-<div class="tw-mb-4">
-    <ul class="nav nav-tabs" role="tablist">
+@include('notificationcenter::partials.ui')
+<div class="tw-mb-2">
+    <ul class="nav nav-tabs nc-tabs" role="tablist">
         <li role="presentation" class="{{ request()->routeIs('notificationcenter.groups.*') ? 'active' : '' }}">
             <a href="{{ route('notificationcenter.groups.index') }}">
                 <i class="fa fa-telegram"></i> Groups

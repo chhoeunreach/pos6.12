@@ -4,15 +4,15 @@
 <div class="tw-px-3 lg:tw-px-5 tw-mx-auto tw-max-w-7xl">
     @include('notificationcenter::partials.nav')
 
-    <div class="tw-flex tw-items-center tw-justify-between tw-mb-3 tw-flex-wrap tw-gap-2">
+    <div class="nc-page-head">
         <div>
-            <h1 class="tw-text-lg tw-font-semibold tw-text-gray-800 tw-mb-0">
+            <h1 class="nc-page-title">
                 Compare: Groups vs Rules
                 <span id="nc_shadow_status_badge" class="tw-ml-2 tw-inline-flex tw-items-center tw-px-2 tw-py-0.5 tw-rounded tw-text-xs tw-font-medium {{ $enabled ? 'tw-bg-green-100 tw-text-green-700' : 'tw-bg-gray-200 tw-text-gray-600' }}">
                     {{ $enabled ? 'ON' : 'OFF' }}
                 </span>
             </h1>
-            <p class="tw-text-sm tw-text-gray-500 tw-mt-1 tw-mb-0">ប្រៀបធៀបថា Rules ផ្ញើទៅកន្លែងដូចគ្នានឹង Groups ចាស់ឬទេ។</p>
+            <p class="nc-page-sub">ប្រៀបធៀបថា Rules ផ្ញើទៅកន្លែងដូចគ្នានឹង Groups ចាស់ឬទេ។</p>
         </div>
         <div class="tw-flex tw-items-center tw-gap-2 tw-flex-wrap">
             @if($canToggle)
@@ -296,7 +296,8 @@ $(document).ready(function () {
             setBusy($btn, false);
         }
         function ask(msg) {
-            if (window.confirm(String(msg || 'Continue?'))) { postRoutingUpdate(eventKey, mode, true, $btn); }
+            ncConfirm({ title: 'Please confirm', message: String(msg || 'Continue?'), confirmText: 'Continue', type: 'warning' },
+                function () { postRoutingUpdate(eventKey, mode, true, $btn); });
         }
         $.ajax({
             method: 'POST', url: urls.routingUpdate, dataType: 'json',
@@ -466,8 +467,12 @@ $(document).ready(function () {
             complete: function () { setBusy($btn, false); updateEnabledUi(); }
         });
     }
-    function doClear() {
-        if (!window.confirm('Clear all shadow compare results? This cannot be undone.')) { return; }
+    function doClear(confirmed) {
+        if (confirmed !== true) {
+            ncConfirm({ title: 'Clear results', message: 'Clear all shadow compare results? This cannot be undone.', confirmText: 'Clear' },
+                function () { doClear(true); });
+            return;
+        }
         var $btn = $('#nc_shadow_clear_btn');
         setBusy($btn, true, 'Clearing...');
         $.ajax({
@@ -488,12 +493,10 @@ $(document).ready(function () {
         var eventKey = $btn.attr('data-event-key');
         var currentMode = $btn.attr('data-mode');
         var targetMode = (currentMode === 'rules') ? 'legacy' : 'rules';
-        if (targetMode === 'rules') {
-            if (!window.confirm('From now on this event is sent by the Rules, not by the Groups. Continue?')) { return; }
-        } else {
-            if (!window.confirm('Send this event with the old Groups again?')) { return; }
-        }
-        postRoutingUpdate(eventKey, targetMode, 0, $btn);
+        ncConfirm(targetMode === 'rules'
+            ? { title: 'Switch to Rules', message: 'From now on this event is sent by the Rules, not by the Groups. Continue?', confirmText: 'Switch to Rules', type: 'warning' }
+            : { title: 'Back to Groups', message: 'Send this event with the old Groups again?', confirmText: 'Back to Groups', type: 'warning' },
+            function () { postRoutingUpdate(eventKey, targetMode, 0, $btn); });
     });
 
     $('#nc_shadow_filter_status, #nc_shadow_filter_event').on('change', function () { currentPage = 1; loadList(); });
@@ -501,7 +504,7 @@ $(document).ready(function () {
     $('#nc_shadow_prev_btn').on('click', function () { if (currentPage > 1) { currentPage -= 1; loadList(); } });
     $('#nc_shadow_next_btn').on('click', function () { if (currentPage < lastPage) { currentPage += 1; loadList(); } });
     if (canToggle) { $('#nc_shadow_toggle_btn').on('click', doToggle); }
-    if (canManage) { $('#nc_shadow_clear_btn').on('click', doClear); }
+    if (canManage) { $('#nc_shadow_clear_btn').on('click', function () { doClear(); }); }
 
     updateEnabledUi();
     loadRouting();

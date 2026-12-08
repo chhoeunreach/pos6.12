@@ -3,9 +3,12 @@
 @section('content')
 <div class="tw-px-3 lg:tw-px-5 tw-mx-auto tw-max-w-7xl">
     @include('notificationcenter::partials.nav')
-    <div class="tw-flex tw-items-center tw-justify-between tw-mb-3 tw-flex-wrap tw-gap-2">
-        <h1 class="tw-text-lg tw-font-semibold tw-text-gray-800">Telegram Groups</h1>
-        <div class="tw-flex tw-items-center tw-gap-2">
+    <div class="nc-page-head">
+        <div>
+            <h1 class="nc-page-title">Telegram Groups</h1>
+            <p class="nc-page-sub">Chats that receive each module's notifications, by Group and location.</p>
+        </div>
+        <div class="tw-flex tw-items-center tw-gap-2 tw-flex-wrap">
             <a href="{{ route('notificationcenter.groups.download-template') }}"
                class="tw-dw-btn tw-dw-btn-sm tw-dw-btn-outline tw-dw-btn-primary">
                 <i class="fa fa-download"></i> Template
@@ -68,11 +71,15 @@
                         <td class="tw-px-4 tw-py-3 tw-text-right tw-space-x-1">
                             <button type="button" class="tw-dw-btn tw-dw-btn-xs tw-dw-btn-outline tw-dw-btn-info ng-edit-btn"
                                     data-group="{{ json_encode(['id' => $group->id, 'name' => $group->name, 'chat_id' => $group->chat_id, 'module_type' => $group->module_type, 'direction' => (string) $group->direction, 'location_id' => (string) $group->location_id, 'send_text' => (bool) $group->send_text, 'send_pdf' => (bool) $group->send_pdf, 'active' => (bool) $group->active], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) }}">Edit</button>
-                            <form action="{{ route('notificationcenter.groups.test', $group->id) }}" method="POST" class="tw-inline">
+                            <form action="{{ route('notificationcenter.groups.test', $group->id) }}" method="POST" class="tw-inline"
+                                  data-nc-confirm="Send a real test message to {{ $group->name }} ({{ $group->chat_id }})?"
+                                  data-nc-confirm-title="Send test message" data-nc-confirm-text="Send test" data-nc-confirm-type="primary">
                                 @csrf
                                 <button type="submit" class="tw-dw-btn tw-dw-btn-xs tw-dw-btn-outline tw-dw-btn-success">Test</button>
                             </form>
-                            <form action="{{ route('notificationcenter.groups.destroy', $group->id) }}" method="POST" class="tw-inline" onsubmit="return confirm('Delete this group?')">
+                            <form action="{{ route('notificationcenter.groups.destroy', $group->id) }}" method="POST" class="tw-inline"
+                                  data-nc-confirm="Delete the Telegram group {{ $group->name }}? It will stop receiving notifications."
+                                  data-nc-confirm-title="Delete group">
                                 @csrf @method('DELETE')
                                 <button type="submit" class="tw-dw-btn tw-dw-btn-xs tw-dw-btn-outline tw-dw-btn-error">Delete</button>
                             </form>
@@ -226,6 +233,12 @@
             $('#ng_form_modal').modal('show');
         } else if (ngOpen === 'new') {
             openGroupForm(null);
+        } else if (ngOpen === 'manage') {
+            $('#nc_direction_modal').modal('show');
+        }
+        // Drop ?new / ?edit / ?manage from the address, so a reload does not open the form again.
+        if (ngOpen && window.history && window.history.replaceState) {
+            window.history.replaceState(null, '', window.location.pathname);
         } else if (ngOpen) {
             var $btn = $('.ng-edit-btn').filter(function() { return String($(this).data('group').id) === String(ngOpen); });
             if ($btn.length) { openGroupForm($btn.first().data('group')); }

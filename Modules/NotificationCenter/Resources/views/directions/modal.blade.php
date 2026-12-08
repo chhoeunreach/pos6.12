@@ -241,15 +241,21 @@
             post(codeUrl(updateUrl, code), { _method: 'PUT', name: name });
         });
 
-        $tbody.on('click', '.nc-direction-delete', function () {
-            var $row = $(this).closest('tr');
+        $tbody.on('click', '.nc-direction-delete', function onDirectionDelete(e, confirmed) {
+            var $btn = $(this);
+            var $row = $btn.closest('tr');
             var code = $row.attr('data-code');
             var used = parseInt($row.attr('data-used'), 10) || 0;
             var message = used > 0
                 ? 'Delete this group? ' + used + ' Telegram group(s) using it will be moved to "Both / All".'
                 : 'Delete this group? Groups using it will be moved to "Both / All".';
 
-            if (!window.confirm(message)) {
+            if (!confirmed) {
+                window.ncConfirm({ title: 'Delete Group', message: message }, function () {
+                    // The list may have been redrawn while the dialog was open: use the row that is there now.
+                    var $live = $tbody.find('tr').filter(function () { return $(this).attr('data-code') === code; }).find('.nc-direction-delete');
+                    onDirectionDelete.call(($live.length ? $live : $btn)[0], null, true);
+                });
                 return;
             }
 

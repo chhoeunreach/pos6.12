@@ -4,10 +4,10 @@
 <div class="tw-px-3 lg:tw-px-5 tw-mx-auto tw-max-w-7xl">
     @include('notificationcenter::partials.nav')
 
-    <div class="tw-flex tw-items-center tw-justify-between tw-mb-3 tw-flex-wrap tw-gap-2">
+    <div class="nc-page-head">
         <div>
-            <h1 class="tw-text-lg tw-font-semibold tw-text-gray-800 tw-mb-0">Notification Rules</h1>
-            <p class="tw-text-sm tw-text-gray-500 tw-mt-1 tw-mb-0">ច្បាប់កំណត់ថា ព្រឹត្តិការណ៍ណា ផ្ញើទៅ Telegram Group/Channel ណា តាមលក្ខខណ្ឌអ្វី។</p>
+            <h1 class="nc-page-title">Notification Rules</h1>
+            <p class="nc-page-sub">ច្បាប់កំណត់ថា ព្រឹត្តិការណ៍ណា ផ្ញើទៅ Telegram Group/Channel ណា តាមលក្ខខណ្ឌអ្វី។</p>
         </div>
         <div class="tw-flex tw-items-center tw-gap-2 tw-flex-wrap">
             <button type="button" class="tw-dw-btn tw-dw-btn-sm tw-dw-btn-outline" id="nc_rule_preview_btn">
@@ -902,8 +902,12 @@ $(document).ready(function () {
         });
     }
 
-    function deleteRule(id, $btn) {
-        if (!window.confirm('Delete this rule?')) {
+    function deleteRule(id, $btn, confirmed) {
+        if (confirmed !== true) {
+            ncConfirm({
+                title: 'Delete rule',
+                message: 'Delete this rule? Its destinations will stop receiving this event from it.'
+            }, function () { deleteRule(id, $btn, true); });
             return;
         }
         setBusy($btn, true, '...');
@@ -929,8 +933,13 @@ $(document).ready(function () {
         });
     }
 
-    function importLegacy($btn) {
-        if (!window.confirm('Import rules from legacy Groups? This will create missing rules/destinations. Existing imported rules are skipped.')) {
+    function importLegacy($btn, confirmed) {
+        if (confirmed !== true) {
+            ncConfirm({
+                title: 'Import from Groups',
+                message: 'Import rules from the legacy Telegram Groups? Missing rules and destinations are created; rules imported before are skipped.',
+                confirmText: 'Import', type: 'primary'
+            }, function () { importLegacy($btn, true); });
             return;
         }
         setBusy($btn, true, 'Importing...');
