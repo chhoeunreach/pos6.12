@@ -24,6 +24,17 @@
         ? (is_array(old('stock_report_location_ids')) ? array_map('intval', array_filter(old('stock_report_location_ids'), 'is_scalar')) : [])
         : $stockReport['location_ids'];
 @endphp
+<style>
+    .nc-branches-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+    .nc-branches-actions .btn-link { padding: 0 4px; font-weight: 600; }
+    .nc-branches-search { margin-bottom: 6px; border-radius: 8px; }
+    .nc-branches-list { max-height: 228px; overflow-y: auto; border: 1px solid #e5e7eb; border-radius: 9px; padding: 4px; background: #fff; }
+    .nc-branch { display: flex; align-items: center; gap: 9px; margin: 0; padding: 7px 9px; border-radius: 7px; font-weight: 500; color: #1f2937; cursor: pointer; }
+    .nc-branch:hover { background: #f5f7ff; }
+    .nc-branch input { margin: 0; accent-color: #4f46e5; flex: none; }
+    .nc-branch.is-checked { background: #eef2ff; color: #3730a3; font-weight: 600; }
+    .nc-branches-summary { margin: 6px 0 0; }
+</style>
 <div class="tw-px-3 lg:tw-px-5 tw-mx-auto tw-max-w-5xl">
     @include('notificationcenter::partials.nav')
     <div class="nc-page-head">
@@ -251,14 +262,28 @@
                 <hr style="margin:6px 0 14px;">
                 <div class="row">
                     <div class="col-sm-6">
-                        <div class="form-group">
-                            <label for="nc_s_locations">សាខាដែលត្រូវរាប់បញ្ចូល (Branches)</label>
-                            <select name="stock_report_location_ids[]" id="nc_s_locations" class="form-control" multiple size="8">
-                                @foreach($business_locations as $id => $name)
-                                    <option value="{{ $id }}" @if(in_array((int) $id, $oldLocations, true)) selected @endif>{{ $name }}</option>
-                                @endforeach
-                            </select>
-                            <p class="help-block">មិនជ្រើសសោះ = គ្រប់សាខាសកម្ម។ Ctrl + Click ដើម្បីជ្រើសច្រើន។</p>
+                        <div class="form-group nc-branches" id="nc_s_locations">
+                            <div class="nc-branches-head">
+                                <label style="margin:0;">សាខាដែលត្រូវរាប់បញ្ចូល (Branches)</label>
+                                <span class="nc-branches-actions">
+                                    <button type="button" class="btn btn-link btn-xs" data-nc-branches="all">Select all</button>
+                                    <button type="button" class="btn btn-link btn-xs" data-nc-branches="none">Clear</button>
+                                </span>
+                            </div>
+                            @if(count($business_locations) > 6)
+                                <input type="search" class="form-control input-sm nc-branches-search" placeholder="Search branch…" aria-label="Search branch">
+                            @endif
+                            <div class="nc-branches-list" role="group" aria-label="Branches">
+                                @forelse($business_locations as $id => $name)
+                                    <label class="nc-branch" data-name="{{ \Illuminate\Support\Str::lower($name) }}">
+                                        <input type="checkbox" name="stock_report_location_ids[]" value="{{ $id }}" @if(in_array((int) $id, $oldLocations, true)) checked @endif>
+                                        <span>{{ $name }}</span>
+                                    </label>
+                                @empty
+                                    <p class="text-muted" style="margin:6px 0;">No branches.</p>
+                                @endforelse
+                            </div>
+                            <p class="help-block nc-branches-summary"></p>
                         </div>
                     </div>
                     <div class="col-sm-6">
@@ -334,6 +359,39 @@
 <script>
     $(document).ready(function () {
         // Reopen the form that failed validation.
+        // Branches: tick any number of them; none ticked = every active branch.
+        function branchesUi() {
+            var $box = $('#nc_s_locations');
+            var $boxes = $box.find('input[type="checkbox"]');
+            var n = $boxes.filter(':checked').length;
+            $boxes.each(function () { $(this).closest('.nc-branch').toggleClass('is-checked', this.checked); });
+            $box.find('.nc-branches-summary').text(n === 0
+                ? 'មិនជ្រើសសោះ = គ្រប់សាខាសកម្ម (all active branches).'
+                : n + ' / ' + $boxes.length + ' branch(es) selected.');
+        }
+        $(document).on('change', '#nc_s_locations input[type="checkbox"]', branchesUi);
+        $(document).on('click', '#nc_s_locations [data-nc-branches]', function () {
+            var all = $(this).attr('data-nc-branches') === 'all';
+            // "Select all" ticks only the branches the search shows.
+            $('#nc_s_locations .nc-branch').filter(function () { return this.style.display !== 'none'; })
+                .find('input[type="checkbox"]').prop('checked', all);
+            if (!all) { $('#nc_s_locations input[type="checkbox"]').prop('checked', false); }
+            branchesUi();
+        });
+        $(document).on('input', '#nc_s_locations .nc-branches-search', function () {
+            var q = String($(this).val() || '').toLowerCase().trim();
+            $('#nc_s_locations .nc-branch').each(function () {
+                $(this).toggle(!q || String($(this).attr('data-name') || '').indexOf(q) !== -1);
+            });
+        });
+        $('#nc_set_stock').on('show.bs.modal', function (e) {
+            if (e.target !== this) { return; }
+            $('#nc_s_locations .nc-branches-search').val('');
+            $('#nc_s_locations .nc-branch').show();
+            branchesUi();
+        });
+        branchesUi();
+
         var failed = @json($failed);
         var modals = { general: '#nc_set_general', stock: '#nc_set_stock', send: '#nc_set_send' };
         if (failed && modals[failed]) { $(modals[failed]).modal('show'); }
