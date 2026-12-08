@@ -12,6 +12,7 @@ use App\BusinessLocation;
 use App\Exports\ArrayExport;
 use Modules\NotificationCenter\Entities\NotificationGroup;
 use Modules\NotificationCenter\Imports\NotificationGroupsImportPreview;
+use Modules\NotificationCenter\Services\GroupDirectionService;
 use Modules\NotificationCenter\Services\TelegramService;
 
 class NotificationGroupController extends Controller
@@ -20,26 +21,26 @@ class NotificationGroupController extends Controller
     {
         $business_id = request()->session()->get('user.business_id');
 
-        $fromGroups = NotificationGroup::where(function ($query) use ($business_id) {
+        $groups = NotificationGroup::where(function ($query) use ($business_id) {
                 $query->where('business_id', $business_id)
                     ->orWhereNull('business_id');
-            })
-            ->where(function ($query) {
-                $query->where('direction', 'from')
-                    ->orWhereNull('direction');
             })
             ->latest()
             ->get();
 
-        $toGroups = NotificationGroup::where(function ($query) use ($business_id) {
-                $query->where('business_id', $business_id)
-                    ->orWhereNull('business_id');
-            })
-            ->where('direction', 'to')
-            ->latest()
-            ->get();
+        // One section per "Group" option, then groups without a Group.
+        $sections = [];
+        foreach (GroupDirectionService::options() as $code => $name) {
+            $sections[] = ['code' => $code, 'name' => $name, 'groups' => $groups->where('direction', $code)->values()];
+        }
+        $known = GroupDirectionService::codes();
+        $sections[] = [
+            'code' => null,
+            'name' => 'Both / All',
+            'groups' => $groups->filter(fn ($g) => $g->direction === null || $g->direction === '' || ! in_array($g->direction, $known, true))->values(),
+        ];
 
-        return view('notificationcenter::groups.index', compact('fromGroups', 'toGroups'));
+        return view('notificationcenter::groups.index', compact('sections'));
     }
 
     public function create()
@@ -47,7 +48,9 @@ class NotificationGroupController extends Controller
         $business_id = request()->session()->get('user.business_id');
         $business_locations = BusinessLocation::forDropdown($business_id, true);
 
-        return view('notificationcenter::groups.create', compact('business_locations'));
+        $directions = GroupDirectionService::options();
+
+        return view('notificationcenter::groups.create', compact('business_locations', 'directions'));
     }
 
     public function store(Request $request)
@@ -56,7 +59,7 @@ class NotificationGroupController extends Controller
             'name' => 'required|string|max:255',
             'chat_id' => 'required|string|max:255',
             'module_type' => 'required|string|max:100',
-            'direction' => 'nullable|string|in:from,to',
+            'direction' => ['nullable', 'string', \Illuminate\Validation\Rule::in(GroupDirectionService::codes())],
             'location_id' => 'nullable|integer',
             'send_text' => 'boolean',
             'send_pdf' => 'boolean',
@@ -82,7 +85,9 @@ class NotificationGroupController extends Controller
         $business_id = request()->session()->get('user.business_id');
         $business_locations = BusinessLocation::forDropdown($business_id, true);
 
-        return view('notificationcenter::groups.edit', compact('group', 'business_locations'));
+        $directions = GroupDirectionService::options();
+
+        return view('notificationcenter::groups.edit', compact('group', 'business_locations', 'directions'));
     }
 
     public function update(Request $request, $id)
@@ -94,7 +99,7 @@ class NotificationGroupController extends Controller
             'name' => 'required|string|max:255',
             'chat_id' => 'required|string|max:255',
             'module_type' => 'required|string|max:100',
-            'direction' => 'nullable|string|in:from,to',
+            'direction' => ['nullable', 'string', \Illuminate\Validation\Rule::in(GroupDirectionService::codes())],
             'location_id' => 'nullable|integer',
             'send_text' => 'boolean',
             'send_pdf' => 'boolean',
@@ -262,9 +267,10 @@ class NotificationGroupController extends Controller
                 $sendPdf = $this->parseBoolean($row['send_pdf'] ?? null);
                 $active = $this->parseBoolean($row['active'] ?? null);
 
-                $direction = strtolower(trim((string) ($row['direction'] ?? '')));
-                if ($direction !== '' && !in_array($direction, ['from', 'to'])) {
-                    $errors[] = 'direction must be from or to';
+                $directionRaw = trim((string) ($row['direction'] ?? ''));
+                $direction = $directionRaw === '' ? '' : (string) GroupDirectionService::resolve($directionRaw);
+                if ($directionRaw !== '' && $direction === '') {
+                    $errors[] = 'direction must be one of: '.implode(', ', GroupDirectionService::codes());
                 }
 
                 $existing = $existingByName->get($name);

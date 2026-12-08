@@ -13,6 +13,12 @@ class NotificationCenterServiceProvider extends ServiceProvider
         $this->registerConfig();
         $this->registerViews();
         $this->loadMigrationsFrom(__DIR__.'/../Database/Migrations');
+
+        if ($this->app->runningInConsole()) {
+            $this->commands([
+                \Modules\NotificationCenter\Console\SendStockReportCommand::class,
+            ]);
+        }
     }
 
     public function register()

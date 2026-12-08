@@ -17,18 +17,27 @@
                     data-toggle="modal" data-target="#ng_export_modal">
                 <i class="fa fa-file-excel-o"></i> Export
             </button>
+            <button type="button" class="tw-dw-btn tw-dw-btn-sm tw-dw-btn-outline tw-dw-btn-primary"
+                    data-toggle="modal" data-target="#nc_direction_modal">
+                <i class="fa fa-list"></i> Manage Group
+            </button>
             <a href="{{ route('notificationcenter.groups.create') }}" class="tw-dw-btn tw-dw-btn-sm tw-dw-btn-primary">+ New Group</a>
         </div>
     </div>
 
-    {{-- From Channels --}}
+    @foreach($sections as $section)
+    @continue($section['code'] === null && $section['groups']->isEmpty())
     <div class="tw-mb-6">
-        <h2 class="tw-text-base tw-font-semibold tw-text-gray-700 tw-mb-2">From Channels</h2>
+        <h2 class="tw-text-base tw-font-semibold tw-text-gray-700 tw-mb-2">
+            {{ $section['name'] }}
+            <span class="tw-text-xs tw-font-normal tw-text-gray-400">({{ $section['groups']->count() }})</span>
+        </h2>
         <div class="tw-bg-white tw-rounded-lg tw-shadow-sm tw-border">
             <table class="tw-w-full tw-text-sm">
                 <thead class="tw-bg-gray-50 tw-border-b">
                     <tr>
                         <th class="tw-px-4 tw-py-3 tw-text-left tw-font-medium tw-text-gray-600">Location</th>
+                        <th class="tw-px-4 tw-py-3 tw-text-left tw-font-medium tw-text-gray-600">Module</th>
                         <th class="tw-px-4 tw-py-3 tw-text-left tw-font-medium tw-text-gray-600">Chat ID</th>
                         <th class="tw-px-4 tw-py-3 tw-text-left tw-font-medium tw-text-gray-600">Text</th>
                         <th class="tw-px-4 tw-py-3 tw-text-left tw-font-medium tw-text-gray-600">PDF</th>
@@ -37,10 +46,21 @@
                     </tr>
                 </thead>
                 <tbody class="tw-divide-y">
-                    @forelse($fromGroups as $group)
+                    @forelse($section['groups'] as $group)
                     <tr class="hover:tw-bg-gray-50">
                         <td class="tw-px-4 tw-py-3">{{ $group->location_name ?: $group->name }}</td>
-                        <td class="tw-px-4 tw-py-3"><code class="tw-text-xs tw-bg-gray-100 tw-px-1 tw-py-0.5 tw-rounded">{{ $group->chat_id }}</code></td>
+                        <td class="tw-px-4 tw-py-3 tw-text-xs tw-text-gray-500">{{ $group->module_type }}</td>
+                        <td class="tw-px-4 tw-py-3">
+                            @if($group->telegram_url)
+                                <a href="{{ $group->telegram_url }}" target="_blank" rel="noopener" title="Open in Telegram"
+                                   class="tw-inline-flex tw-items-center tw-gap-1 tw-text-blue-600 hover:tw-underline">
+                                    <i class="fa fa-paper-plane"></i>
+                                    <code class="tw-text-xs tw-bg-blue-50 tw-px-1 tw-py-0.5 tw-rounded">{{ $group->chat_id }}</code>
+                                </a>
+                            @else
+                                <code class="tw-text-xs tw-bg-gray-100 tw-px-1 tw-py-0.5 tw-rounded" title="No Telegram link for this chat type">{{ $group->chat_id }}</code>
+                            @endif
+                        </td>
                         <td class="tw-px-4 tw-py-3">@if($group->send_text)<span class="tw-text-green-600">Yes</span>@else<span class="tw-text-red-500">No</span>@endif</td>
                         <td class="tw-px-4 tw-py-3">@if($group->send_pdf)<span class="tw-text-green-600">Yes</span>@else<span class="tw-text-red-500">No</span>@endif</td>
                         <td class="tw-px-4 tw-py-3">@if($group->active)<span class="tw-text-green-600">Active</span>@else<span class="tw-text-red-500">Inactive</span>@endif</td>
@@ -57,55 +77,13 @@
                         </td>
                     </tr>
                     @empty
-                    <tr><td colspan="6" class="tw-px-4 tw-py-8 tw-text-center tw-text-gray-400">No from-channel groups configured.</td></tr>
+                    <tr><td colspan="7" class="tw-px-4 tw-py-8 tw-text-center tw-text-gray-400">No groups configured.</td></tr>
                     @endforelse
                 </tbody>
             </table>
         </div>
     </div>
-
-    {{-- To Channels --}}
-    <div class="tw-mb-6">
-        <h2 class="tw-text-base tw-font-semibold tw-text-gray-700 tw-mb-2">To Channels</h2>
-        <div class="tw-bg-white tw-rounded-lg tw-shadow-sm tw-border">
-            <table class="tw-w-full tw-text-sm">
-                <thead class="tw-bg-gray-50 tw-border-b">
-                    <tr>
-                        <th class="tw-px-4 tw-py-3 tw-text-left tw-font-medium tw-text-gray-600">Location</th>
-                        <th class="tw-px-4 tw-py-3 tw-text-left tw-font-medium tw-text-gray-600">Chat ID</th>
-                        <th class="tw-px-4 tw-py-3 tw-text-left tw-font-medium tw-text-gray-600">Text</th>
-                        <th class="tw-px-4 tw-py-3 tw-text-left tw-font-medium tw-text-gray-600">PDF</th>
-                        <th class="tw-px-4 tw-py-3 tw-text-left tw-font-medium tw-text-gray-600">Active</th>
-                        <th class="tw-px-4 tw-py-3 tw-text-right tw-font-medium tw-text-gray-600">Actions</th>
-                    </tr>
-                </thead>
-                <tbody class="tw-divide-y">
-                    @forelse($toGroups as $group)
-                    <tr class="hover:tw-bg-gray-50">
-                        <td class="tw-px-4 tw-py-3">{{ $group->location_name ?: $group->name }}</td>
-                        <td class="tw-px-4 tw-py-3"><code class="tw-text-xs tw-bg-gray-100 tw-px-1 tw-py-0.5 tw-rounded">{{ $group->chat_id }}</code></td>
-                        <td class="tw-px-4 tw-py-3">@if($group->send_text)<span class="tw-text-green-600">Yes</span>@else<span class="tw-text-red-500">No</span>@endif</td>
-                        <td class="tw-px-4 tw-py-3">@if($group->send_pdf)<span class="tw-text-green-600">Yes</span>@else<span class="tw-text-red-500">No</span>@endif</td>
-                        <td class="tw-px-4 tw-py-3">@if($group->active)<span class="tw-text-green-600">Active</span>@else<span class="tw-text-red-500">Inactive</span>@endif</td>
-                        <td class="tw-px-4 tw-py-3 tw-text-right tw-space-x-1">
-                            <a href="{{ route('notificationcenter.groups.edit', $group->id) }}" class="tw-dw-btn tw-dw-btn-xs tw-dw-btn-outline tw-dw-btn-info">Edit</a>
-                            <form action="{{ route('notificationcenter.groups.test', $group->id) }}" method="POST" class="tw-inline">
-                                @csrf
-                                <button type="submit" class="tw-dw-btn tw-dw-btn-xs tw-dw-btn-outline tw-dw-btn-success">Test</button>
-                            </form>
-                            <form action="{{ route('notificationcenter.groups.destroy', $group->id) }}" method="POST" class="tw-inline" onsubmit="return confirm('Delete this group?')">
-                                @csrf @method('DELETE')
-                                <button type="submit" class="tw-dw-btn tw-dw-btn-xs tw-dw-btn-outline tw-dw-btn-error">Delete</button>
-                            </form>
-                        </td>
-                    </tr>
-                    @empty
-                    <tr><td colspan="6" class="tw-px-4 tw-py-8 tw-text-center tw-text-gray-400">No to-channel groups configured.</td></tr>
-                    @endforelse
-                </tbody>
-            </table>
-        </div>
-    </div>
+    @endforeach
 </div>
 
 {{-- Import Modal --}}
@@ -192,6 +170,9 @@
         </div>
     </div>
 </div>
+
+{{-- Manage Group Modal --}}
+@include('notificationcenter::directions.modal')
 @endsection
 
 @section('javascript')
@@ -307,6 +288,14 @@
                 + '&include_inactive=' + encodeURIComponent(include_inactive);
             window.location = url;
             $('#ng_export_modal').modal('hide');
+        });
+
+        // Groups/sections on this page depend on the Group options: reload once a change was made.
+        $('#nc_direction_modal').on('hidden.bs.modal', function() {
+            if (window.nc_direction_changed) {
+                window.nc_direction_changed = false;
+                window.location.reload();
+            }
         });
     });
 </script>

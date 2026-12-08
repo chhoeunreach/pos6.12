@@ -35,6 +35,18 @@ Route::middleware(['auth', 'language', 'AdminSidebarMenu'])->prefix('notificatio
     Route::post('groups/{group}/test', 'NotificationGroupController@test')
         ->name('notificationcenter.groups.test');
 
+    // "Group" options (stored in notification_groups.direction)
+    Route::get('directions', 'GroupDirectionController@index')
+        ->name('notificationcenter.directions.index');
+    Route::get('directions/list', 'GroupDirectionController@list')
+        ->name('notificationcenter.directions.list');
+    Route::post('directions', 'GroupDirectionController@store')
+        ->name('notificationcenter.directions.store');
+    Route::put('directions/{code}', 'GroupDirectionController@update')
+        ->name('notificationcenter.directions.update');
+    Route::delete('directions/{code}', 'GroupDirectionController@destroy')
+        ->name('notificationcenter.directions.destroy');
+
     Route::resource('templates', 'NotificationTemplateController', [
         'as' => 'notificationcenter',
         'names' => [
@@ -62,4 +74,8 @@ Route::middleware(['auth', 'language', 'AdminSidebarMenu'])->prefix('notificatio
         ->name('notificationcenter.settings.index');
     Route::post('settings', 'NotificationSettingController@update')
         ->name('notificationcenter.settings.update');
+    Route::post('settings/stock-report', 'NotificationSettingController@updateStockReport')
+        ->name('notificationcenter.settings.stock-report');
+    Route::post('settings/stock-report/send-now', 'NotificationSettingController@sendStockReportNow')
+        ->name('notificationcenter.settings.stock-report.send-now');
 });

@@ -213,17 +213,25 @@
                             <option value="stock_transfer" @if(old('module_type', $group->module_type) === 'stock_transfer') selected @endif>Stock Transfer</option>
                             <option value="loan_payment" @if(old('module_type', $group->module_type) === 'loan_payment') selected @endif>Loan Payment</option>
                             <option value="loan_installment" @if(old('module_type', $group->module_type) === 'loan_installment') selected @endif>Loan Installment</option>
+                            <option value="stock_report_daily" @if(old('module_type', $group->module_type) === 'stock_report_daily') selected @endif>Stock Report – Daily</option>
+                            <option value="stock_report_weekly" @if(old('module_type', $group->module_type) === 'stock_report_weekly') selected @endif>Stock Report – Weekly</option>
                         </select>
                         @error('module_type')<p class="nc-error">{{ $message }}</p>@enderror
                     </div>
 
                     <div>
-                        <label class="nc-label"><i class="fa fa-exchange"></i> Direction</label>
+                        <label class="nc-label"><i class="fa fa-exchange"></i> Group
+                            <button type="button" class="btn btn-xs btn-default" data-toggle="modal" data-target="#nc_direction_modal">
+                                <i class="fa fa-cog"></i> Manage
+                            </button>
+                        </label>
                         <select name="direction" class="nc-control">
                             <option value="">Both / All</option>
-                            <option value="from" @if(old('direction', $group->direction) === 'from') selected @endif>From Channel</option>
-                            <option value="to" @if(old('direction', $group->direction) === 'to') selected @endif>To Channel</option>
+                            @foreach($directions as $dirCode => $dirName)
+                                <option value="{{ $dirCode }}" @if((string) old('direction', $group->direction) === (string) $dirCode) selected @endif>{{ $dirName }}</option>
+                            @endforeach
                         </select>
+                        @error('direction')<p class="nc-error">{{ $message }}</p>@enderror
                     </div>
 
                     <div>
@@ -262,4 +270,7 @@
         </form>
     </div>
 </div>
+
+{{-- Manage Group Modal --}}
+@include('notificationcenter::directions.modal')
 @endsection
