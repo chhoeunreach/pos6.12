@@ -37,4 +37,9 @@ class NotificationLog extends Model
     {
         return $this->belongsTo(NotificationGroup::class, 'group_id');
     }
+
+    public function destination()
+    {
+        return $this->belongsTo(NotificationDestination::class, 'destination_id');
+    }
 }

@@ -4,7 +4,11 @@
 <div class="tw-px-3 lg:tw-px-5 tw-mx-auto tw-max-w-7xl">
     <div class="tw-flex tw-items-center tw-justify-between tw-mb-3">
         <h1 class="tw-text-lg tw-font-semibold tw-text-gray-800">Notification Templates</h1>
-        <a href="{{ route('notificationcenter.templates.create') }}" class="tw-dw-btn tw-dw-btn-sm tw-dw-btn-primary">+ New Template</a>
+        @if(\Modules\NotificationCenter\Services\PlatformAdmin::check())
+        <button type="button" class="tw-dw-btn tw-dw-btn-sm tw-dw-btn-primary" id="nt_new_btn">+ New Template</button>
+        @else
+        <span class="tw-text-xs tw-text-gray-500">Shared by all businesses — only the platform admin can change them.</span>
+        @endif
     </div>
     <div class="tw-bg-white tw-rounded-lg tw-shadow-sm tw-border">
         <table class="tw-w-full tw-text-sm">
@@ -25,11 +29,14 @@
                     <td class="tw-px-4 tw-py-3">{{ $template->pdf_template_view ?? '-' }}</td>
                     <td class="tw-px-4 tw-py-3">@if($template->active)<span class="tw-text-green-600">Active</span>@else<span class="tw-text-red-500">Inactive</span>@endif</td>
                     <td class="tw-px-4 tw-py-3 tw-text-right tw-space-x-1">
-                        <a href="{{ route('notificationcenter.templates.edit', $template->id) }}" class="tw-dw-btn tw-dw-btn-xs tw-dw-btn-outline tw-dw-btn-info">Edit</a>
+                        @if(\Modules\NotificationCenter\Services\PlatformAdmin::check())
+                        <button type="button" class="tw-dw-btn tw-dw-btn-xs tw-dw-btn-outline tw-dw-btn-info nt-edit-btn"
+                                data-template="{{ json_encode(['id' => $template->id, 'title' => $template->title, 'module_type' => $template->module_type, 'message_template' => $template->message_template, 'pdf_template_view' => (string) $template->pdf_template_view, 'active' => (bool) $template->active], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) }}">Edit</button>
                         <form action="{{ route('notificationcenter.templates.destroy', $template->id) }}" method="POST" class="tw-inline" onsubmit="return confirm('Delete this template?')">
                             @csrf @method('DELETE')
                             <button type="submit" class="tw-dw-btn tw-dw-btn-xs tw-dw-btn-outline tw-dw-btn-error">Delete</button>
                         </form>
+                        @endif
                     </td>
                 </tr>
                 @empty
@@ -40,4 +47,55 @@
     </div>
     <div class="tw-mt-3">{{ $templates->links() }}</div>
 </div>
+
+@if(\Modules\NotificationCenter\Services\PlatformAdmin::check())
+@include('notificationcenter::templates.form_modal')
+@endif
 @endsection
+
+@if(\Modules\NotificationCenter\Services\PlatformAdmin::check())
+@section('javascript')
+<script>
+    $(document).ready(function() {
+        var $ntForm = $('#nt_form');
+        function setMode(id) {
+            $ntForm.attr('action', id
+                ? String($ntForm.data('update-url')).replace('__ID__', encodeURIComponent(id))
+                : $ntForm.data('store-url'));
+            $('#nt_form_method').val(id ? 'PUT' : 'POST');
+            $('#nt_form_id').val(id || '');
+            $('#nt_form_title').text(id ? 'Edit Notification Template' : 'Add Notification Template');
+            $('#nt_form_submit').html('<i class="fa fa-save"></i> ' + (id ? 'Update' : 'Save'));
+        }
+        function openTemplateForm(t) {
+            var editing = !!(t && t.id);
+            setMode(editing ? t.id : null);
+            $ntForm.find('.alert-danger').remove();
+            $('#nt_f_title').val(editing ? t.title : '');
+            $('#nt_f_module').val(editing ? t.module_type : 'stock_transfer');
+            if ($('#nt_f_module').val() === null) { $('#nt_f_module').prop('selectedIndex', 0); }
+            $('#nt_f_message').val(editing ? t.message_template : '');
+            $('#nt_f_pdf').val(editing ? t.pdf_template_view : '');
+            $('#nt_f_active').prop('checked', editing ? !!t.active : true);
+            $('#nt_form_modal').modal('show');
+        }
+        $('#nt_new_btn').on('click', function() { openTemplateForm(null); });
+        $(document).on('click', '.nt-edit-btn', function() { openTemplateForm($(this).data('template')); });
+        $ntForm.on('submit', function() { $('#nt_form_submit').prop('disabled', true); });
+        $('#nt_form_modal').on('shown.bs.modal', function() { $('#nt_f_title').trigger('focus'); });
+
+        // Reopen with the old input after a validation error; ?new=1 / ?edit=ID open it from a link.
+        var ntOldId = @json(old('_nc_form') === 'template' ? (is_string(old('_nc_template_id')) && ctype_digit(old('_nc_template_id')) ? old('_nc_template_id') : '') : null);
+        var ntOpen = @json($open_form ?? null);
+        if (ntOldId !== null) {
+            setMode(ntOldId);
+            $('#nt_form_modal').modal('show');
+        } else if (ntOpen === 'new') {
+            openTemplateForm(null);
+        } else if (ntOpen && typeof ntOpen === 'object') {
+            openTemplateForm(ntOpen);
+        }
+    });
+</script>
+@endsection
+@endif

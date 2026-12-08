@@ -14,6 +14,28 @@ class NotificationGroup extends Model
         'active' => 'boolean',
     ];
 
+    /**
+     * Link that opens this chat in Telegram (app or web), or null when Telegram has none.
+     * - Supergroup / channel id "-100XXXXXXXXXX" → https://t.me/c/XXXXXXXXXX/999999999
+     *   (jumps to the latest message; works for people who are already members)
+     * - Public "@username" → https://t.me/username
+     * - Basic groups (other negative ids) and private users have no public link.
+     */
+    public function getTelegramUrlAttribute(): ?string
+    {
+        $chatId = trim((string) $this->chat_id);
+
+        if (preg_match('/^-100(\d+)$/', $chatId, $m)) {
+            return 'https://t.me/c/'.$m[1].'/999999999';
+        }
+
+        if (preg_match('/^@([A-Za-z0-9_]{5,32})$/', $chatId, $m)) {
+            return 'https://t.me/'.$m[1];
+        }
+
+        return null;
+    }
+
     public function scopeActive($query)
     {
         return $query->where('active', true);

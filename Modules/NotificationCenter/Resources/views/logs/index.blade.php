@@ -28,7 +28,13 @@
                         <span class="tw-text-xs tw-bg-gray-100 tw-rounded tw-px-1 tw-py-0.5">{{ $log->reference_type }}#{{ $log->reference_id }}</span>
                         @if($log->reference_no)<br><span class="tw-text-xs tw-text-gray-400">{{ $log->reference_no }}</span>@endif
                     </td>
-                    <td class="tw-px-4 tw-py-3">{{ $log->group->name ?? 'N/A' }}</td>
+                    <td class="tw-px-4 tw-py-3">
+                        @if($log->destination)
+                            {{ $log->destination->name }} <span class="label label-info">Rule</span>
+                        @else
+                            {{ $log->group->name ?? 'N/A' }}
+                        @endif
+                    </td>
                     <td class="tw-px-4 tw-py-3 tw-max-w-xs tw-truncate" title="{{ $log->message }}">{{ \Illuminate\Support\Str::limit($log->message, 80) }}</td>
                     <td class="tw-px-4 tw-py-3">
                         @if($log->status === 'sent')<span class="tw-text-green-600">Sent</span>

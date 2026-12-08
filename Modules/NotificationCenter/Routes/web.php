@@ -35,6 +35,88 @@ Route::middleware(['auth', 'language', 'AdminSidebarMenu'])->prefix('notificatio
     Route::post('groups/{group}/test', 'NotificationGroupController@test')
         ->name('notificationcenter.groups.test');
 
+    // Telegram destinations (phase 1 of the rules redesign)
+    Route::get('destinations', 'DestinationController@index')
+        ->name('notificationcenter.destinations.index');
+    Route::get('destinations/list', 'DestinationController@list')
+        ->name('notificationcenter.destinations.list');
+    Route::post('destinations/import', 'DestinationController@import')
+        ->name('notificationcenter.destinations.import');
+    Route::post('destinations', 'DestinationController@store')
+        ->name('notificationcenter.destinations.store');
+    Route::put('destinations/{id}', 'DestinationController@update')
+        ->whereNumber('id')->name('notificationcenter.destinations.update');
+    Route::delete('destinations/{id}', 'DestinationController@destroy')
+        ->whereNumber('id')->name('notificationcenter.destinations.destroy');
+    Route::post('destinations/{id}/toggle', 'DestinationController@toggle')
+        ->whereNumber('id')->name('notificationcenter.destinations.toggle');
+    Route::post('destinations/{id}/test', 'DestinationController@test')
+        ->whereNumber('id')->name('notificationcenter.destinations.test');
+    Route::post('destinations/{id}/verify', 'DestinationController@verify')
+        ->whereNumber('id')->name('notificationcenter.destinations.verify');
+
+    // Rules: event + conditions + format → destinations (phase 2; not sending yet)
+    Route::get('rules', 'RuleController@index')
+        ->name('notificationcenter.rules.index');
+    Route::get('rules/list', 'RuleController@list')
+        ->name('notificationcenter.rules.list');
+    Route::post('rules/preview', 'RuleController@preview')
+        ->name('notificationcenter.rules.preview');
+    Route::post('rules/import', 'RuleController@import')
+        ->name('notificationcenter.rules.import');
+    Route::post('rules', 'RuleController@store')
+        ->name('notificationcenter.rules.store');
+    Route::put('rules/{id}', 'RuleController@update')
+        ->whereNumber('id')->name('notificationcenter.rules.update');
+    Route::delete('rules/{id}', 'RuleController@destroy')
+        ->whereNumber('id')->name('notificationcenter.rules.destroy');
+    Route::post('rules/{id}/toggle', 'RuleController@toggle')
+        ->whereNumber('id')->name('notificationcenter.rules.toggle');
+    Route::post('rules/{id}/duplicate', 'RuleController@duplicate')
+        ->whereNumber('id')->name('notificationcenter.rules.duplicate');
+
+    // Shadow compare: legacy Groups vs Rules for every real send (phase 3; rules still do not send)
+    Route::get('shadow', 'ShadowController@index')
+        ->name('notificationcenter.shadow.index');
+    Route::get('shadow/list', 'ShadowController@list')
+        ->name('notificationcenter.shadow.list');
+    Route::post('shadow/toggle', 'ShadowController@toggle')
+        ->name('notificationcenter.shadow.toggle');
+    Route::post('shadow/clear', 'ShadowController@clear')
+        ->name('notificationcenter.shadow.clear');
+
+    // Business's own Telegram bots (phase 5c); tokens are never sent back to the browser
+    Route::get('bots', 'BotController@index')
+        ->name('notificationcenter.bots.index');
+    Route::get('bots/list', 'BotController@list')
+        ->name('notificationcenter.bots.list');
+    Route::post('bots', 'BotController@store')
+        ->name('notificationcenter.bots.store');
+    Route::put('bots/{id}', 'BotController@update')
+        ->whereNumber('id')->name('notificationcenter.bots.update');
+    Route::delete('bots/{id}', 'BotController@destroy')
+        ->whereNumber('id')->name('notificationcenter.bots.destroy');
+    Route::post('bots/{id}/check', 'BotController@check')
+        ->whereNumber('id')->name('notificationcenter.bots.check');
+
+    // Who sends each event for this business: old Groups or Rules (phase 4; back = rollback)
+    Route::get('routing', 'RoutingController@index')
+        ->name('notificationcenter.routing.index');
+    Route::post('routing', 'RoutingController@update')
+        ->name('notificationcenter.routing.update');
+
+    // "Group" options (stored in notification_groups.direction)
+    Route::get('directions', 'GroupDirectionController@index')
+        ->name('notificationcenter.directions.index');
+    Route::get('directions/list', 'GroupDirectionController@list')
+        ->name('notificationcenter.directions.list');
+    Route::post('directions', 'GroupDirectionController@store')
+        ->name('notificationcenter.directions.store');
+    Route::put('directions/{code}', 'GroupDirectionController@update')
+        ->name('notificationcenter.directions.update');
+    Route::delete('directions/{code}', 'GroupDirectionController@destroy')
+        ->name('notificationcenter.directions.destroy');
+
     Route::resource('templates', 'NotificationTemplateController', [
         'as' => 'notificationcenter',
         'names' => [
@@ -62,4 +144,8 @@ Route::middleware(['auth', 'language', 'AdminSidebarMenu'])->prefix('notificatio
         ->name('notificationcenter.settings.index');
     Route::post('settings', 'NotificationSettingController@update')
         ->name('notificationcenter.settings.update');
+    Route::post('settings/stock-report', 'NotificationSettingController@updateStockReport')
+        ->name('notificationcenter.settings.stock-report');
+    Route::post('settings/stock-report/send-now', 'NotificationSettingController@sendStockReportNow')
+        ->name('notificationcenter.settings.stock-report.send-now');
 });

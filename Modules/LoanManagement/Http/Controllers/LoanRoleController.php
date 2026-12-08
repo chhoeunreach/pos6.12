@@ -82,7 +82,7 @@ class LoanRoleController extends Controller
 
         $role = Role::create($payload);
 
-        $role->syncPermissions($data['permissions'] ?? []);
+        $role->syncPermissions(\App\Utils\PlatformPermissions::filter($data['permissions'] ?? []));
         app(PermissionRegistrar::class)->forgetCachedPermissions();
 
         return redirect()->route('loan-management.roles.index')
@@ -124,7 +124,7 @@ class LoanRoleController extends Controller
         ]);
 
         $role->update(['name' => trim($data['name'])]);
-        $role->syncPermissions($data['permissions'] ?? []);
+        $role->syncPermissions(\App\Utils\PlatformPermissions::filter($data['permissions'] ?? []));
         app(PermissionRegistrar::class)->forgetCachedPermissions();
 
         return redirect()->route('loan-management.roles.index')
@@ -240,7 +240,9 @@ class LoanRoleController extends Controller
                 ];
 
                 if (Schema::hasColumn('roles', 'business_id')) {
-                    $payload['business_id'] = (int) ($row['business_id'] ?? $this->businessId()) ?: $this->businessId();
+                    // always this business: a business_id column in the file must not move or
+                    // create roles in another business
+                    $payload['business_id'] = $this->businessId();
                 }
 
                 $role = $existing ?: Role::create($payload);
@@ -463,6 +465,7 @@ class LoanRoleController extends Controller
         return collect(preg_split('/[|,]/', $permissions) ?: [])
             ->map(fn ($permission) => trim((string) $permission))
             ->filter()
+            ->reject(fn ($permission) => \App\Utils\PlatformPermissions::isReserved($permission))
             ->unique()
             ->values()
             ->all();

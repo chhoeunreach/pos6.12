@@ -13,11 +13,26 @@ class NotificationCenterServiceProvider extends ServiceProvider
         $this->registerConfig();
         $this->registerViews();
         $this->loadMigrationsFrom(__DIR__.'/../Database/Migrations');
+
+        if ($this->app->runningInConsole()) {
+            $this->commands([
+                \Modules\NotificationCenter\Console\SendStockReportCommand::class,
+            ]);
+        }
     }
 
     public function register()
     {
         $this->app->register(RouteServiceProvider::class);
+
+        // Events that rules can route. Other modules add theirs with
+        // app(NotificationEventRegistry::class)->register(...) in their own boot().
+        $this->app->singleton(\Modules\NotificationCenter\Services\NotificationEventRegistry::class, function () {
+            $registry = new \Modules\NotificationCenter\Services\NotificationEventRegistry();
+            $registry->registerDefaults();
+
+            return $registry;
+        });
     }
 
     protected function registerConfig()

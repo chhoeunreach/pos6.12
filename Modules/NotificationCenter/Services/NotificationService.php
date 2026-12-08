@@ -33,11 +33,53 @@ class NotificationService
         $data = $this->resolveEntities($moduleType, $data);
 
         $recipients = $this->resolveRecipients($moduleType, $data, $options);
+
+        // Phase 3: record legacy vs rules (nothing is sent here; never throws).
+        try {
+            app(ShadowCompareService::class)->compareEvent($moduleType, $data, $recipients, $options);
+        } catch (\Throwable $e) {
+            try {
+                Log::warning('NotificationCenter shadow compare skipped: '.$e->getMessage());
+            } catch (\Throwable $ignored) {
+            }
+        }
+
+        // Phase 4: this business switched the event to Rules → the rules decide the recipients.
+        // Any error here falls back to the legacy Groups so nothing is lost.
+        $businessId = (int) ($data['business_id'] ?? $options['business_id'] ?? 0);
+        if ($businessId > 0) {
+            try {
+                $routing = app(RoutingService::class);
+                if ($routing->mode($businessId, $moduleType) === RoutingService::RULES) {
+                    $recipients = $routing->eventRecipients($moduleType, $businessId, RuleService::payloadFrom($data, $options));
+                }
+            } catch (\Throwable $e) {
+                try {
+                    Log::error('NotificationCenter rules routing failed, using Groups: '.$e->getMessage());
+                } catch (\Throwable $ignored) {
+                }
+            }
+        }
+
         if (empty($recipients)) {
             return ['success' => false, 'msg' => 'No recipients resolved'];
         }
 
         $message = $this->buildMessage($moduleType, $data);
+        // Phase 5b: a rule can pick its own template; unknown/inactive → the default message.
+        $messages = [];
+        $messageFor = function (array $recipient) use (&$messages, $message, $moduleType, $data) {
+            $tid = (int) ($recipient['template_id'] ?? 0);
+            if ($tid <= 0) {
+                return $message;
+            }
+            if (! array_key_exists($tid, $messages)) {
+                $template = NotificationTemplate::active()->forModule($moduleType)->whereKey($tid)->first();
+                $messages[$tid] = $template ? $this->interpolate($template->message_template, $data) : $message;
+            }
+
+            return $messages[$tid];
+        };
         $pdfPath = null;
 
         if (empty($options['skip_pdf'])) {
@@ -49,7 +91,7 @@ class NotificationService
             foreach ($recipients as $recipient) {
                 SendNotificationJob::dispatch(
                     $recipient,
-                    $message,
+                    $messageFor($recipient),
                     $pdfPath,
                     $moduleType,
                     $data,
@@ -69,7 +111,12 @@ class NotificationService
             ];
         }
 
-        return $this->sendSync($recipients, $message, $pdfPath, $moduleType, $data);
+        $results = [];
+        foreach ($recipients as $recipient) {
+            $results[] = $this->sendToRecipient($recipient, $messageFor($recipient), $pdfPath, $moduleType, $data);
+        }
+
+        return ['success' => true, 'queued' => false, 'results' => $results];
     }
 
     /**
@@ -128,6 +175,11 @@ class NotificationService
         $sendText = $recipient['send_text'] ?? true;
         $sendPdf = $recipient['send_pdf'] ?? true;
         $groupId = $recipient['group_id'] ?? null;
+        $threadId = ! empty($recipient['message_thread_id']) ? (int) $recipient['message_thread_id'] : null;
+        $telegram = $this->telegram->forBot(
+            ! empty($recipient['bot_id']) ? (int) $recipient['bot_id'] : null,
+            isset($recipient['business_id']) ? (int) $recipient['business_id'] : (isset($data['business_id']) ? (int) $data['business_id'] : null)
+        );
 
         $refType = $data['reference_type'] ?? $moduleType;
         $refId = $data['reference_id'] ?? null;
@@ -139,7 +191,12 @@ class NotificationService
             'reference_id' => $refId,
             'reference_no' => $refNo,
             'group_id' => $groupId,
+            'destination_id' => $recipient['destination_id'] ?? null,
+            'bot_id' => ! empty($recipient['bot_id']) ? (int) $recipient['bot_id'] : null,
+            'message_thread_id' => $threadId,
+            'business_id' => $recipient['business_id'] ?? $data['business_id'] ?? null,
             'message' => $message,
+            'pdf_path' => $pdfPath,
             'status' => 'pending',
             'response' => null,
             'attempts' => 0,
@@ -150,9 +207,9 @@ class NotificationService
 
             if ($usePdf) {
                 $caption = $sendText ? $message : null;
-                $result = $this->telegram->sendDocument($chatId, $pdfPath, $caption, $this->pdfFilename($data, $pdfPath));
+                $result = $telegram->sendDocument($chatId, $pdfPath, $caption, $this->pdfFilename($data, $pdfPath), $threadId);
             } elseif ($sendText) {
-                $result = $this->telegram->sendText($chatId, $message);
+                $result = $telegram->sendText($chatId, $message, $threadId);
             } else {
                 $result = ['success' => false, 'status' => 'skipped', 'error' => 'No text or PDF configured for group'];
             }
@@ -187,25 +244,29 @@ class NotificationService
         $groups = collect();
 
         if ($moduleType === 'stock_transfer' && (! empty($data['from_location']) || ! empty($data['to_location']))) {
+            // Only this business's groups (the name fallback below used to match other businesses).
+            $businessId = $data['business_id'] ?? $options['business_id'] ?? null;
+            $base = function (string $direction) use ($moduleType, $businessId) {
+                $q = NotificationGroup::active()->forModule($moduleType)->forDirection($direction);
+
+                return $businessId ? $q->forBusiness($businessId) : $q;
+            };
+
             $fromGroups = collect();
             $toGroups = collect();
 
             if (! empty($data['from_location_id'])) {
-                $fromGroups = NotificationGroup::active()->forModule($moduleType)->forDirection('from')
-                    ->forLocation($data['from_location_id'])->get();
+                $fromGroups = $base('from')->forLocation($data['from_location_id'])->get();
             }
             if ($fromGroups->isEmpty() && ! empty($data['from_location'])) {
-                $fromGroups = NotificationGroup::active()->forModule($moduleType)->forDirection('from')
-                    ->forLocationName($data['from_location'])->get();
+                $fromGroups = $base('from')->forLocationName($data['from_location'])->get();
             }
 
             if (! empty($data['to_location_id'])) {
-                $toGroups = NotificationGroup::active()->forModule($moduleType)->forDirection('to')
-                    ->forLocation($data['to_location_id'])->get();
+                $toGroups = $base('to')->forLocation($data['to_location_id'])->get();
             }
             if ($toGroups->isEmpty() && ! empty($data['to_location'])) {
-                $toGroups = NotificationGroup::active()->forModule($moduleType)->forDirection('to')
-                    ->forLocationName($data['to_location'])->get();
+                $toGroups = $base('to')->forLocationName($data['to_location'])->get();
             }
 
             $groups = $fromGroups->concat($toGroups);

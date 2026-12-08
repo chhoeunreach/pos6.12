@@ -2,6 +2,7 @@
 @section('title', 'Notification Groups')
 @section('content')
 <div class="tw-px-3 lg:tw-px-5 tw-mx-auto tw-max-w-7xl">
+    @include('notificationcenter::partials.nav')
     <div class="tw-flex tw-items-center tw-justify-between tw-mb-3 tw-flex-wrap tw-gap-2">
         <h1 class="tw-text-lg tw-font-semibold tw-text-gray-800">Telegram Groups</h1>
         <div class="tw-flex tw-items-center tw-gap-2">
@@ -17,18 +18,27 @@
                     data-toggle="modal" data-target="#ng_export_modal">
                 <i class="fa fa-file-excel-o"></i> Export
             </button>
-            <a href="{{ route('notificationcenter.groups.create') }}" class="tw-dw-btn tw-dw-btn-sm tw-dw-btn-primary">+ New Group</a>
+            <button type="button" class="tw-dw-btn tw-dw-btn-sm tw-dw-btn-outline tw-dw-btn-primary"
+                    data-toggle="modal" data-target="#nc_direction_modal">
+                <i class="fa fa-list"></i> Manage Group
+            </button>
+            <button type="button" class="tw-dw-btn tw-dw-btn-sm tw-dw-btn-primary" id="ng_new_btn">+ New Group</button>
         </div>
     </div>
 
-    {{-- From Channels --}}
+    @foreach($sections as $section)
+    @continue($section['code'] === null && $section['groups']->isEmpty())
     <div class="tw-mb-6">
-        <h2 class="tw-text-base tw-font-semibold tw-text-gray-700 tw-mb-2">From Channels</h2>
+        <h2 class="tw-text-base tw-font-semibold tw-text-gray-700 tw-mb-2">
+            {{ $section['name'] }}
+            <span class="tw-text-xs tw-font-normal tw-text-gray-400">({{ $section['groups']->count() }})</span>
+        </h2>
         <div class="tw-bg-white tw-rounded-lg tw-shadow-sm tw-border">
             <table class="tw-w-full tw-text-sm">
                 <thead class="tw-bg-gray-50 tw-border-b">
                     <tr>
                         <th class="tw-px-4 tw-py-3 tw-text-left tw-font-medium tw-text-gray-600">Location</th>
+                        <th class="tw-px-4 tw-py-3 tw-text-left tw-font-medium tw-text-gray-600">Module</th>
                         <th class="tw-px-4 tw-py-3 tw-text-left tw-font-medium tw-text-gray-600">Chat ID</th>
                         <th class="tw-px-4 tw-py-3 tw-text-left tw-font-medium tw-text-gray-600">Text</th>
                         <th class="tw-px-4 tw-py-3 tw-text-left tw-font-medium tw-text-gray-600">PDF</th>
@@ -37,15 +47,27 @@
                     </tr>
                 </thead>
                 <tbody class="tw-divide-y">
-                    @forelse($fromGroups as $group)
+                    @forelse($section['groups'] as $group)
                     <tr class="hover:tw-bg-gray-50">
                         <td class="tw-px-4 tw-py-3">{{ $group->location_name ?: $group->name }}</td>
-                        <td class="tw-px-4 tw-py-3"><code class="tw-text-xs tw-bg-gray-100 tw-px-1 tw-py-0.5 tw-rounded">{{ $group->chat_id }}</code></td>
+                        <td class="tw-px-4 tw-py-3 tw-text-xs tw-text-gray-500">{{ $group->module_type }}</td>
+                        <td class="tw-px-4 tw-py-3">
+                            @if($group->telegram_url)
+                                <a href="{{ $group->telegram_url }}" target="_blank" rel="noopener" title="Open in Telegram"
+                                   class="tw-inline-flex tw-items-center tw-gap-1 tw-text-blue-600 hover:tw-underline">
+                                    <i class="fa fa-paper-plane"></i>
+                                    <code class="tw-text-xs tw-bg-blue-50 tw-px-1 tw-py-0.5 tw-rounded">{{ $group->chat_id }}</code>
+                                </a>
+                            @else
+                                <code class="tw-text-xs tw-bg-gray-100 tw-px-1 tw-py-0.5 tw-rounded" title="No Telegram link for this chat type">{{ $group->chat_id }}</code>
+                            @endif
+                        </td>
                         <td class="tw-px-4 tw-py-3">@if($group->send_text)<span class="tw-text-green-600">Yes</span>@else<span class="tw-text-red-500">No</span>@endif</td>
                         <td class="tw-px-4 tw-py-3">@if($group->send_pdf)<span class="tw-text-green-600">Yes</span>@else<span class="tw-text-red-500">No</span>@endif</td>
                         <td class="tw-px-4 tw-py-3">@if($group->active)<span class="tw-text-green-600">Active</span>@else<span class="tw-text-red-500">Inactive</span>@endif</td>
                         <td class="tw-px-4 tw-py-3 tw-text-right tw-space-x-1">
-                            <a href="{{ route('notificationcenter.groups.edit', $group->id) }}" class="tw-dw-btn tw-dw-btn-xs tw-dw-btn-outline tw-dw-btn-info">Edit</a>
+                            <button type="button" class="tw-dw-btn tw-dw-btn-xs tw-dw-btn-outline tw-dw-btn-info ng-edit-btn"
+                                    data-group="{{ json_encode(['id' => $group->id, 'name' => $group->name, 'chat_id' => $group->chat_id, 'module_type' => $group->module_type, 'direction' => (string) $group->direction, 'location_id' => (string) $group->location_id, 'send_text' => (bool) $group->send_text, 'send_pdf' => (bool) $group->send_pdf, 'active' => (bool) $group->active], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) }}">Edit</button>
                             <form action="{{ route('notificationcenter.groups.test', $group->id) }}" method="POST" class="tw-inline">
                                 @csrf
                                 <button type="submit" class="tw-dw-btn tw-dw-btn-xs tw-dw-btn-outline tw-dw-btn-success">Test</button>
@@ -57,55 +79,13 @@
                         </td>
                     </tr>
                     @empty
-                    <tr><td colspan="6" class="tw-px-4 tw-py-8 tw-text-center tw-text-gray-400">No from-channel groups configured.</td></tr>
+                    <tr><td colspan="7" class="tw-px-4 tw-py-8 tw-text-center tw-text-gray-400">No groups configured.</td></tr>
                     @endforelse
                 </tbody>
             </table>
         </div>
     </div>
-
-    {{-- To Channels --}}
-    <div class="tw-mb-6">
-        <h2 class="tw-text-base tw-font-semibold tw-text-gray-700 tw-mb-2">To Channels</h2>
-        <div class="tw-bg-white tw-rounded-lg tw-shadow-sm tw-border">
-            <table class="tw-w-full tw-text-sm">
-                <thead class="tw-bg-gray-50 tw-border-b">
-                    <tr>
-                        <th class="tw-px-4 tw-py-3 tw-text-left tw-font-medium tw-text-gray-600">Location</th>
-                        <th class="tw-px-4 tw-py-3 tw-text-left tw-font-medium tw-text-gray-600">Chat ID</th>
-                        <th class="tw-px-4 tw-py-3 tw-text-left tw-font-medium tw-text-gray-600">Text</th>
-                        <th class="tw-px-4 tw-py-3 tw-text-left tw-font-medium tw-text-gray-600">PDF</th>
-                        <th class="tw-px-4 tw-py-3 tw-text-left tw-font-medium tw-text-gray-600">Active</th>
-                        <th class="tw-px-4 tw-py-3 tw-text-right tw-font-medium tw-text-gray-600">Actions</th>
-                    </tr>
-                </thead>
-                <tbody class="tw-divide-y">
-                    @forelse($toGroups as $group)
-                    <tr class="hover:tw-bg-gray-50">
-                        <td class="tw-px-4 tw-py-3">{{ $group->location_name ?: $group->name }}</td>
-                        <td class="tw-px-4 tw-py-3"><code class="tw-text-xs tw-bg-gray-100 tw-px-1 tw-py-0.5 tw-rounded">{{ $group->chat_id }}</code></td>
-                        <td class="tw-px-4 tw-py-3">@if($group->send_text)<span class="tw-text-green-600">Yes</span>@else<span class="tw-text-red-500">No</span>@endif</td>
-                        <td class="tw-px-4 tw-py-3">@if($group->send_pdf)<span class="tw-text-green-600">Yes</span>@else<span class="tw-text-red-500">No</span>@endif</td>
-                        <td class="tw-px-4 tw-py-3">@if($group->active)<span class="tw-text-green-600">Active</span>@else<span class="tw-text-red-500">Inactive</span>@endif</td>
-                        <td class="tw-px-4 tw-py-3 tw-text-right tw-space-x-1">
-                            <a href="{{ route('notificationcenter.groups.edit', $group->id) }}" class="tw-dw-btn tw-dw-btn-xs tw-dw-btn-outline tw-dw-btn-info">Edit</a>
-                            <form action="{{ route('notificationcenter.groups.test', $group->id) }}" method="POST" class="tw-inline">
-                                @csrf
-                                <button type="submit" class="tw-dw-btn tw-dw-btn-xs tw-dw-btn-outline tw-dw-btn-success">Test</button>
-                            </form>
-                            <form action="{{ route('notificationcenter.groups.destroy', $group->id) }}" method="POST" class="tw-inline" onsubmit="return confirm('Delete this group?')">
-                                @csrf @method('DELETE')
-                                <button type="submit" class="tw-dw-btn tw-dw-btn-xs tw-dw-btn-outline tw-dw-btn-error">Delete</button>
-                            </form>
-                        </td>
-                    </tr>
-                    @empty
-                    <tr><td colspan="6" class="tw-px-4 tw-py-8 tw-text-center tw-text-gray-400">No to-channel groups configured.</td></tr>
-                    @endforelse
-                </tbody>
-            </table>
-        </div>
-    </div>
+    @endforeach
 </div>
 
 {{-- Import Modal --}}
@@ -192,11 +172,65 @@
         </div>
     </div>
 </div>
+
+{{-- Add / Edit Group Modal --}}
+@include('notificationcenter::groups.form_modal')
+
+{{-- Manage Group Modal --}}
+@include('notificationcenter::directions.modal')
 @endsection
 
 @section('javascript')
 <script>
     $(document).ready(function() {
+        // ---- Add / Edit Group modal ----
+        var $ngForm = $('#ng_form');
+        function openGroupForm(group) {
+            var editing = !!(group && group.id);
+            $ngForm.attr('action', editing
+                ? String($ngForm.data('update-url')).replace('__ID__', encodeURIComponent(group.id))
+                : $ngForm.data('store-url'));
+            $('#ng_form_method').val(editing ? 'PUT' : 'POST');
+            $('#ng_form_id').val(editing ? group.id : '');
+            $('#ng_form_title').text(editing ? 'Edit Telegram Group' : 'Add Telegram Group');
+            $('#ng_form_submit').html('<i class="fa fa-save"></i> ' + (editing ? 'Update' : 'Save'));
+            $ngForm.find('.alert-danger').remove();
+            $('#ng_f_name').val(editing ? group.name : '');
+            $('#ng_f_chat').val(editing ? group.chat_id : '');
+            $('#ng_f_module').val(editing ? group.module_type : 'stock_transfer');
+            if ($('#ng_f_module').val() === null) { $('#ng_f_module').prop('selectedIndex', 0); }
+            $('#ng_f_direction').val(editing ? group.direction : '');
+            if ($('#ng_f_direction').val() === null) { $('#ng_f_direction').val(''); }
+            $('#ng_f_location').val(editing ? group.location_id : '');
+            if ($('#ng_f_location').val() === null) { $('#ng_f_location').prop('selectedIndex', 0); }
+            $('#ng_f_text').prop('checked', editing ? !!group.send_text : true);
+            $('#ng_f_pdf').prop('checked', editing ? !!group.send_pdf : true);
+            $('#ng_f_active').prop('checked', editing ? !!group.active : true);
+            $('#ng_form_modal').modal('show');
+        }
+        $('#ng_new_btn').on('click', function() { openGroupForm(null); });
+        $(document).on('click', '.ng-edit-btn', function() { openGroupForm($(this).data('group')); });
+        $ngForm.on('submit', function() { $('#ng_form_submit').prop('disabled', true); });
+        $('#ng_form_modal').on('shown.bs.modal', function() { $('#ng_f_name').trigger('focus'); });
+
+        // Reopen with the old input after a validation error; ?new=1 / ?edit=ID open it from a link.
+        var ngOldId = @json(old('_nc_form') === 'group' ? (is_string(old('_nc_group_id')) && ctype_digit(old('_nc_group_id')) ? old('_nc_group_id') : '') : null);
+        var ngOpen = @json($open_form ?? null);
+        if (ngOldId !== null) {
+            $ngForm.attr('action', ngOldId
+                ? String($ngForm.data('update-url')).replace('__ID__', encodeURIComponent(ngOldId))
+                : $ngForm.data('store-url'));
+            $('#ng_form_method').val(ngOldId ? 'PUT' : 'POST');
+            $('#ng_form_title').text(ngOldId ? 'Edit Telegram Group' : 'Add Telegram Group');
+            $('#ng_form_submit').html('<i class="fa fa-save"></i> ' + (ngOldId ? 'Update' : 'Save'));
+            $('#ng_form_modal').modal('show');
+        } else if (ngOpen === 'new') {
+            openGroupForm(null);
+        } else if (ngOpen) {
+            var $btn = $('.ng-edit-btn').filter(function() { return String($(this).data('group').id) === String(ngOpen); });
+            if ($btn.length) { openGroupForm($btn.first().data('group')); }
+        }
+
         function resetImportPreview() {
             $('#ng_preview_summary').hide().html('');
             $('#ng_preview_table_wrap').hide();
@@ -307,6 +341,14 @@
                 + '&include_inactive=' + encodeURIComponent(include_inactive);
             window.location = url;
             $('#ng_export_modal').modal('hide');
+        });
+
+        // Groups/sections on this page depend on the Group options: reload once a change was made.
+        $('#nc_direction_modal').on('hidden.bs.modal', function() {
+            if (window.nc_direction_changed) {
+                window.nc_direction_changed = false;
+                window.location.reload();
+            }
         });
     });
 </script>

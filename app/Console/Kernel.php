@@ -109,6 +109,12 @@ class Kernel extends ConsoleKernel
             ->dailyAt('08:00')
             ->withoutOverlapping();
 
+        // Stock report (daily / weekly) to Telegram groups.
+        // Times and on/off are set in Notification Center > Settings; this only checks every minute.
+        $schedule->command('notification-center:stock-report --scheduled')
+            ->everyMinute()
+            ->withoutOverlapping(30);
+
         if ($env === 'demo') {
             //IMPORTANT NOTE: This command will delete all business details and create dummy business, run only in demo server.
             $schedule->command('pos:dummyBusiness')
