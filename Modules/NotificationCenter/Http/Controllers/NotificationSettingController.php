@@ -13,8 +13,15 @@ class NotificationSettingController extends Controller
 {
     public function index()
     {
+        $this->authorizeSettings();
+
+        $savedToken = trim((string) NotificationSetting::getValue('telegram_bot_token', ''));
         $settings = [
-            'telegram_bot_token' => NotificationSetting::getValue('telegram_bot_token', config('notificationcenter.telegram_bot_token')),
+            // The token itself is never sent to the browser (write-only field).
+            'token_saved' => $savedToken !== '',
+            'token_hint' => $savedToken !== '' ? '…'.substr($savedToken, -4) : null,
+            'env_token_set' => trim((string) config('notificationcenter.telegram_bot_token')) !== '',
+            'can_manage_token' => $this->canManageToken(),
             'queue_enabled' => NotificationSetting::getValue('queue_enabled', config('notificationcenter.queue_enabled')),
             'pdf_engine' => NotificationSetting::getValue('pdf_engine', config('notificationcenter.pdf_engine')),
             'cleanup_days' => NotificationSetting::getValue('cleanup_days', config('notificationcenter.cleanup_days')),
@@ -39,7 +46,8 @@ class NotificationSettingController extends Controller
         $this->authorizeSettings();
 
         $data = $request->validate([
-            'telegram_bot_token' => 'nullable|string',
+            'telegram_bot_token' => ['nullable', 'string', 'max:100', 'regex:/^\d{5,15}:[A-Za-z0-9_-]{20,80}$/'],
+            'clear_telegram_bot_token' => 'nullable|boolean',
             'queue_enabled' => 'boolean',
             'pdf_engine' => 'nullable|string|max:50',
             'cleanup_days' => 'nullable|integer|min:1|max:90',
@@ -47,6 +55,15 @@ class NotificationSettingController extends Controller
         ]);
 
         $data['queue_enabled'] = $request->boolean('queue_enabled', false);
+
+        // The bot token is shared by every business: only the platform superadmin may change it.
+        // Blank = keep the saved token; "clear" = fall back to .env TELEGRAM_BOT_TOKEN.
+        $newToken = trim((string) ($data['telegram_bot_token'] ?? ''));
+        $clear = $request->boolean('clear_telegram_bot_token');
+        unset($data['telegram_bot_token'], $data['clear_telegram_bot_token']);
+        if (($newToken !== '' || $clear) && $this->canManageToken()) {
+            NotificationSetting::setValue('telegram_bot_token', $clear ? '' : $newToken);
+        }
 
         foreach ($data as $key => $value) {
             NotificationSetting::setValue($key, (string) $value);
@@ -119,9 +136,15 @@ class NotificationSettingController extends Controller
             ->with('status', ['success' => $ok, 'msg' => $msg]);
     }
 
+    protected function canManageToken(): bool
+    {
+        return (bool) optional(auth()->user())->can('superadmin');
+    }
+
     protected function authorizeSettings(): void
     {
-        if (! auth()->user() || ! auth()->user()->can('business_settings.access')) {
+        $user = auth()->user();
+        if (! $user || ! ($user->can('business_settings.access') || $user->can('notification_center.settings'))) {
             abort(403, 'Unauthorized action.');
         }
     }

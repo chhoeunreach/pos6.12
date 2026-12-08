@@ -2,6 +2,7 @@
 @section('title', 'Notification Groups')
 @section('content')
 <div class="tw-px-3 lg:tw-px-5 tw-mx-auto tw-max-w-7xl">
+    @include('notificationcenter::partials.nav')
     <div class="tw-flex tw-items-center tw-justify-between tw-mb-3 tw-flex-wrap tw-gap-2">
         <h1 class="tw-text-lg tw-font-semibold tw-text-gray-800">Telegram Groups</h1>
         <div class="tw-flex tw-items-center tw-gap-2">

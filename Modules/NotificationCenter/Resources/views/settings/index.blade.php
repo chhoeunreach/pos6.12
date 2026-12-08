@@ -7,8 +7,25 @@
         @csrf
         <div>
             <label class="tw-block tw-text-sm tw-font-medium tw-text-gray-700">Telegram Bot Token</label>
-            <input type="password" name="telegram_bot_token" value="{{ $settings['telegram_bot_token'] }}" class="tw-w-full tw-border tw-border-gray-300 tw-rounded-lg tw-px-3 tw-py-2 tw-text-sm">
-            <p class="tw-text-xs tw-text-gray-400 tw-mt-1">Leave empty to use config('notificationcenter.telegram_bot_token')</p>
+            @if($settings['can_manage_token'])
+                <input type="password" name="telegram_bot_token" value="" autocomplete="new-password"
+                       placeholder="{{ $settings['token_saved'] ? 'Saved token '.$settings['token_hint'].' — type a new one to replace' : ($settings['env_token_set'] ? 'Using TELEGRAM_BOT_TOKEN from .env' : 'Not set') }}"
+                       class="tw-w-full tw-border tw-border-gray-300 tw-rounded-lg tw-px-3 tw-py-2 tw-text-sm">
+                @error('telegram_bot_token')<p class="tw-text-xs tw-text-red-500 tw-mt-1">Invalid token format (expected 123456789:ABC...)</p>@enderror
+                @if($settings['token_saved'])
+                    <label class="tw-flex tw-items-center tw-gap-2 tw-text-xs tw-mt-1">
+                        <input type="checkbox" name="clear_telegram_bot_token" value="1"> Remove saved token (use .env)
+                    </label>
+                @endif
+                <p class="tw-text-xs tw-text-gray-400 tw-mt-1">
+                    Shared by all businesses. Leave empty to keep the current token. .env TELEGRAM_BOT_TOKEN: {{ $settings['env_token_set'] ? 'set' : 'not set' }}.
+                </p>
+            @else
+                <p class="tw-text-sm tw-text-gray-500">
+                    {{ $settings['token_saved'] ? 'A bot token is configured' : ($settings['env_token_set'] ? 'Using the bot token from .env' : 'No bot token configured') }}
+                    — managed by the system administrator.
+                </p>
+            @endif
         </div>
         <div>
             <label class="tw-flex tw-items-center tw-gap-2 tw-text-sm">

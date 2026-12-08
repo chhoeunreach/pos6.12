@@ -21,12 +21,16 @@ class TelegramBotService
     /**
      * Build payload for sendDocument.
      */
-    protected function sendDocumentPayload(string $chat_id, ?string $caption): array
+    protected function sendDocumentPayload(string $chat_id, ?string $caption, ?int $message_thread_id = null): array
     {
         $payload = [
             'chat_id' => $chat_id,
             'parse_mode' => 'HTML',
         ];
+
+        if ($message_thread_id) {
+            $payload['message_thread_id'] = $message_thread_id;
+        }
 
         if ($caption !== null && trim($caption) !== '') {
             $payload['caption'] = $caption;
@@ -66,7 +70,10 @@ class TelegramBotService
         return (array) ($json['result'] ?? []);
     }
 
-    public function sendMessageToChat(string $chat_id, string $message): array
+    /**
+     * @param  int|null  $message_thread_id  Forum topic id inside a supergroup (optional)
+     */
+    public function sendMessageToChat(string $chat_id, string $message, ?int $message_thread_id = null): array
     {
         $chat_id = trim($chat_id);
         if ($this->token === '') {
@@ -76,16 +83,21 @@ class TelegramBotService
             throw new \RuntimeException('Telegram config error: chat_id is empty');
         }
 
-        $response = Http::timeout(5)->retry(1, 250)->asForm()->post($this->baseUrl() . '/sendMessage', [
+        $payload = [
             'chat_id' => $chat_id,
             'text' => $message,
             'parse_mode' => 'HTML',
-        ]);
+        ];
+        if ($message_thread_id) {
+            $payload['message_thread_id'] = $message_thread_id;
+        }
+
+        $response = Http::timeout(5)->retry(1, 250)->asForm()->post($this->baseUrl() . '/sendMessage', $payload);
 
         return $this->resultFromResponse($response, 'sendMessage');
     }
 
-    public function sendDocumentToChat(string $chat_id, string $file_path, ?string $caption = null, ?string $filename = null): array
+    public function sendDocumentToChat(string $chat_id, string $file_path, ?string $caption = null, ?string $filename = null, ?int $message_thread_id = null): array
     {
         $chat_id = trim($chat_id);
         if ($this->token === '') {
@@ -107,7 +119,7 @@ class TelegramBotService
         }
 
         try {
-            $payload = $this->sendDocumentPayload($chat_id, $caption);
+            $payload = $this->sendDocumentPayload($chat_id, $caption, $message_thread_id);
 
             $response = Http::timeout(30)->retry(2, 250)->attach(
                 'document',
@@ -121,6 +133,26 @@ class TelegramBotService
         }
 
         return $this->resultFromResponse($response, 'sendDocument');
+    }
+
+    /**
+     * Telegram getChat: title, type (group|supergroup|channel|private), is_forum, username...
+     */
+    public function getChat(string $chat_id): array
+    {
+        $chat_id = trim($chat_id);
+        if ($this->token === '') {
+            throw new \RuntimeException('Telegram config error: TELEGRAM_BOT_TOKEN is empty');
+        }
+        if ($chat_id === '') {
+            throw new \RuntimeException('Telegram config error: chat_id is empty');
+        }
+
+        $response = Http::timeout(10)->retry(1, 250)->asForm()->post($this->baseUrl() . '/getChat', [
+            'chat_id' => $chat_id,
+        ]);
+
+        return $this->resultFromResponse($response, 'getChat');
     }
 
     public function sendLocationToChat(string $chat_id, float $latitude, float $longitude): array

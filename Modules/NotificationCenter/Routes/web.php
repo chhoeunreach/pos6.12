@@ -35,6 +35,26 @@ Route::middleware(['auth', 'language', 'AdminSidebarMenu'])->prefix('notificatio
     Route::post('groups/{group}/test', 'NotificationGroupController@test')
         ->name('notificationcenter.groups.test');
 
+    // Telegram destinations (phase 1 of the rules redesign)
+    Route::get('destinations', 'DestinationController@index')
+        ->name('notificationcenter.destinations.index');
+    Route::get('destinations/list', 'DestinationController@list')
+        ->name('notificationcenter.destinations.list');
+    Route::post('destinations/import', 'DestinationController@import')
+        ->name('notificationcenter.destinations.import');
+    Route::post('destinations', 'DestinationController@store')
+        ->name('notificationcenter.destinations.store');
+    Route::put('destinations/{id}', 'DestinationController@update')
+        ->whereNumber('id')->name('notificationcenter.destinations.update');
+    Route::delete('destinations/{id}', 'DestinationController@destroy')
+        ->whereNumber('id')->name('notificationcenter.destinations.destroy');
+    Route::post('destinations/{id}/toggle', 'DestinationController@toggle')
+        ->whereNumber('id')->name('notificationcenter.destinations.toggle');
+    Route::post('destinations/{id}/test', 'DestinationController@test')
+        ->whereNumber('id')->name('notificationcenter.destinations.test');
+    Route::post('destinations/{id}/verify', 'DestinationController@verify')
+        ->whereNumber('id')->name('notificationcenter.destinations.verify');
+
     // "Group" options (stored in notification_groups.direction)
     Route::get('directions', 'GroupDirectionController@index')
         ->name('notificationcenter.directions.index');
