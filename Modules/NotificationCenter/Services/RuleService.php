@@ -68,6 +68,59 @@ class RuleService
         ];
     }
 
+    /** Normalized match payload from a NotificationService::send() payload/options. */
+    public static function payloadFrom(array $data, array $options = []): array
+    {
+        return array_filter([
+            'location_id' => $options['location_id'] ?? $data['location_id'] ?? null,
+            'from_location_id' => $data['from_location_id'] ?? null,
+            'to_location_id' => $data['to_location_id'] ?? null,
+            'amount' => $data['amount'] ?? null,
+        ], fn ($v) => $v !== null && $v !== '' && is_scalar($v));
+    }
+
+    /**
+     * Stock report targets from the rules of one business. A rule without a branch condition gets
+     * the full report; with branches, one branch report per branch. Same chat + topic + branch from
+     * several rules is sent once (formats OR-ed).
+     *
+     * @return array<int, object> {id:null, rule_ids, destination_id, business_id, chat_id, message_thread_id, location_id, send_text, send_pdf}
+     */
+    public function reportTargets(string $eventKey, int $businessId): array
+    {
+        $rules = NotificationRule::forBusiness($businessId)->active()->forEvent($eventKey)
+            ->with(['destinations' => fn ($q) => $q->where('nc_destinations.business_id', $businessId)->where('is_active', true)])
+            ->orderBy('id')->get();
+        $validLocations = DB::table('business_locations')->where('business_id', $businessId)->pluck('id')->map(fn ($id) => (int) $id)->all();
+
+        $targets = [];
+        foreach ($rules as $rule) {
+            $locations = array_values(array_intersect(
+                array_map('intval', (array) (((array) $rule->conditions)['location_ids'] ?? [])), $validLocations
+            ));
+            if (! $locations && ! empty(((array) $rule->conditions)['location_ids'])) {
+                continue; // only deleted branches left: never widen to the full report
+            }
+            foreach ($rule->destinations as $d) {
+                foreach ($locations ?: [null] as $loc) {
+                    $key = mb_strtolower(trim((string) $d->chat_id)).'#'.(int) $d->threadId().'@'.($loc ?: 'all');
+                    if (! isset($targets[$key])) {
+                        $targets[$key] = (object) [
+                            'id' => null, 'rule_ids' => [], 'destination_id' => $d->id, 'business_id' => $businessId,
+                            'chat_id' => $d->chat_id, 'message_thread_id' => $d->threadId(), 'location_id' => $loc,
+                            'send_text' => false, 'send_pdf' => false,
+                        ];
+                    }
+                    $targets[$key]->send_text = $targets[$key]->send_text || (bool) $rule->send_text;
+                    $targets[$key]->send_pdf = $targets[$key]->send_pdf || (bool) $rule->send_pdf;
+                    $targets[$key]->rule_ids[] = $rule->id;
+                }
+            }
+        }
+
+        return array_values($targets);
+    }
+
     public function conditionsMatch(array $conditions, array $payload): bool
     {
         foreach (NotificationEventRegistry::CONDITION_TYPES as $name => $def) {
@@ -284,6 +337,11 @@ class RuleService
                 }
             } else {
                 $conditions = $location ? ['location_ids' => $location] : [];
+                if ($g->location_id && ! $location) {
+                    // Its branch no longer exists: an empty condition would mean "all branches".
+                    $active = false;
+                    $note .= ' — branch #'.$g->location_id.' not found in this business; switched off so it does not get every branch.';
+                }
             }
 
             try {

@@ -205,7 +205,10 @@ class StockReportService
                 'send_pdf' => true,
             ]]);
         } else {
-            $groups = NotificationGroup::active()->forModule($moduleType)->get();
+            $scope = ! empty($options['business_id']) ? (int) $options['business_id'] : null;
+            $groups = NotificationGroup::active()->forModule($moduleType)
+                ->when($scope, fn ($q) => $q->where(fn ($w) => $w->where('business_id', $scope)->orWhereNull('business_id')))
+                ->get();
 
             // Phase 3: record where the rules would send this report (nothing is sent; never throws).
             if (empty($options['dry_run'])) {
@@ -218,6 +221,17 @@ class StockReportService
                         Log::warning('StockReport shadow compare skipped: '.$e->getMessage());
                     } catch (\Throwable $ignored) {
                     }
+                }
+            }
+
+            // Phase 4: businesses that switched this report to Rules get the rule targets instead
+            // of their Groups. Any error keeps the Groups so the report is never lost.
+            try {
+                $groups = $this->applyRulesRouting($moduleType, $groups, $options);
+            } catch (\Throwable $e) {
+                try {
+                    Log::error('StockReport rules routing failed, using Groups: '.$e->getMessage());
+                } catch (\Throwable $ignored) {
                 }
             }
         }
@@ -283,6 +297,32 @@ class StockReportService
     }
 
     /**
+     * Replace the Groups of businesses switched to Rules with their rule targets.
+     */
+    protected function applyRulesRouting(string $moduleType, $groups, array $options)
+    {
+        $routing = app(RoutingService::class);
+        $switched = $routing->rulesBusinesses($moduleType);
+        if (! empty($options['business_id'])) {
+            $switched = array_values(array_intersect($switched, [(int) $options['business_id']]));
+        }
+        if (! $switched) {
+            return $groups;
+        }
+        $default = (int) ($options['business_id'] ?? 1);
+        $kept = $groups->reject(fn ($g) => in_array((int) ($g->business_id ?: $default), $switched, true));
+
+        $ruleTargets = collect();
+        foreach ($switched as $businessId) {
+            foreach (app(RuleService::class)->reportTargets($moduleType, $businessId) as $t) {
+                $ruleTargets->push($t);
+            }
+        }
+
+        return $kept->values()->concat($ruleTargets);
+    }
+
+    /**
      * Send text (split into chunks if needed) then the PDF. Each Telegram call
      * is logged as its own NotificationLog row so "Retry" in Logs works.
      */
@@ -290,10 +330,11 @@ class StockReportService
     {
         $refNo = $this->referenceNo($report, $locationId);
         $allOk = true;
+        $thread = ! empty($group->message_thread_id) ? (int) $group->message_thread_id : null;
 
         if ($group->send_text) {
             foreach ($this->splitMessage($message) as $chunk) {
-                $res = $this->telegram->sendText($group->chat_id, $chunk);
+                $res = $this->telegram->sendText($group->chat_id, $chunk, $thread);
                 $this->log($group, $moduleType, $refNo, $chunk, null, $res);
                 $allOk = $allOk && ! empty($res['success']);
             }
@@ -310,13 +351,13 @@ class StockReportService
             $caption = $group->send_text
                 ? '📎 '.e($refNo)
                 : Str::limit(strip_tags($message), self::CAPTION_LIMIT, '…');
-            $res = $this->telegram->sendDocument($group->chat_id, $pdfPath, $caption, $this->safeFilename($refNo).'.pdf');
+            $res = $this->telegram->sendDocument($group->chat_id, $pdfPath, $caption, $this->safeFilename($refNo).'.pdf', $thread);
             $this->log($group, $moduleType, $refNo, $caption, $pdfPath, $res);
             $allOk = $allOk && ! empty($res['success']);
         } elseif (! $group->send_text) {
             // PDF requested but could not be produced: fall back to text so nothing is lost.
             foreach ($this->splitMessage($message) as $chunk) {
-                $res = $this->telegram->sendText($group->chat_id, $chunk);
+                $res = $this->telegram->sendText($group->chat_id, $chunk, $thread);
                 $this->log($group, $moduleType, $refNo, $chunk, null, $res);
                 $allOk = $allOk && ! empty($res['success']);
             }
@@ -334,6 +375,9 @@ class StockReportService
                 'reference_id' => null,
                 'reference_no' => $refNo,
                 'group_id' => $group->id,
+                'destination_id' => $group->destination_id ?? null,
+                'message_thread_id' => ! empty($group->message_thread_id) ? (int) $group->message_thread_id : null,
+                'business_id' => $group->business_id ?? null,
                 'message' => $message,
                 'pdf_path' => $pdfPath,
                 'status' => ! empty($res['success']) ? 'sent' : 'failed',

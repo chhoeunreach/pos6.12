@@ -85,6 +85,12 @@ Route::middleware(['auth', 'language', 'AdminSidebarMenu'])->prefix('notificatio
     Route::post('shadow/clear', 'ShadowController@clear')
         ->name('notificationcenter.shadow.clear');
 
+    // Who sends each event for this business: old Groups or Rules (phase 4; back = rollback)
+    Route::get('routing', 'RoutingController@index')
+        ->name('notificationcenter.routing.index');
+    Route::post('routing', 'RoutingController@update')
+        ->name('notificationcenter.routing.update');
+
     // "Group" options (stored in notification_groups.direction)
     Route::get('directions', 'GroupDirectionController@index')
         ->name('notificationcenter.directions.index');

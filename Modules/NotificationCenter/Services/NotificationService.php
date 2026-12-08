@@ -34,13 +34,30 @@ class NotificationService
 
         $recipients = $this->resolveRecipients($moduleType, $data, $options);
 
-        // Phase 3: record where the rules would send this (nothing is sent; never throws).
+        // Phase 3: record legacy vs rules (nothing is sent here; never throws).
         try {
             app(ShadowCompareService::class)->compareEvent($moduleType, $data, $recipients, $options);
         } catch (\Throwable $e) {
             try {
                 Log::warning('NotificationCenter shadow compare skipped: '.$e->getMessage());
             } catch (\Throwable $ignored) {
+            }
+        }
+
+        // Phase 4: this business switched the event to Rules → the rules decide the recipients.
+        // Any error here falls back to the legacy Groups so nothing is lost.
+        $businessId = (int) ($data['business_id'] ?? $options['business_id'] ?? 0);
+        if ($businessId > 0) {
+            try {
+                $routing = app(RoutingService::class);
+                if ($routing->mode($businessId, $moduleType) === RoutingService::RULES) {
+                    $recipients = $routing->eventRecipients($moduleType, $businessId, RuleService::payloadFrom($data, $options));
+                }
+            } catch (\Throwable $e) {
+                try {
+                    Log::error('NotificationCenter rules routing failed, using Groups: '.$e->getMessage());
+                } catch (\Throwable $ignored) {
+                }
             }
         }
 
@@ -139,6 +156,7 @@ class NotificationService
         $sendText = $recipient['send_text'] ?? true;
         $sendPdf = $recipient['send_pdf'] ?? true;
         $groupId = $recipient['group_id'] ?? null;
+        $threadId = ! empty($recipient['message_thread_id']) ? (int) $recipient['message_thread_id'] : null;
 
         $refType = $data['reference_type'] ?? $moduleType;
         $refId = $data['reference_id'] ?? null;
@@ -150,7 +168,11 @@ class NotificationService
             'reference_id' => $refId,
             'reference_no' => $refNo,
             'group_id' => $groupId,
+            'destination_id' => $recipient['destination_id'] ?? null,
+            'message_thread_id' => $threadId,
+            'business_id' => $recipient['business_id'] ?? $data['business_id'] ?? null,
             'message' => $message,
+            'pdf_path' => $pdfPath,
             'status' => 'pending',
             'response' => null,
             'attempts' => 0,
@@ -161,9 +183,9 @@ class NotificationService
 
             if ($usePdf) {
                 $caption = $sendText ? $message : null;
-                $result = $this->telegram->sendDocument($chatId, $pdfPath, $caption, $this->pdfFilename($data, $pdfPath));
+                $result = $this->telegram->sendDocument($chatId, $pdfPath, $caption, $this->pdfFilename($data, $pdfPath), $threadId);
             } elseif ($sendText) {
-                $result = $this->telegram->sendText($chatId, $message);
+                $result = $this->telegram->sendText($chatId, $message, $threadId);
             } else {
                 $result = ['success' => false, 'status' => 'skipped', 'error' => 'No text or PDF configured for group'];
             }

@@ -25,8 +25,8 @@
     </div>
 
     <div class="tw-bg-amber-50 tw-border tw-border-amber-200 tw-rounded-lg tw-p-3 tw-mb-4 tw-text-sm tw-text-amber-800">
-        <strong>⚠️ Rules are not sending yet — the legacy Groups still send.</strong> (Phase 3 compares them, phase 4 switches.)
-        <div class="tw-mt-1">ច្បាប់ទាំងនេះមិនទាន់ផ្ញើសារនៅឡើយទេ — ក្រុម (Groups) ចាស់នៅតែផ្ញើសារដដែល។</div>
+        <strong>⚠️ Rules send only for events switched to Rules</strong> on the <a href="{{ route('notificationcenter.shadow.index') }}">Compare</a> tab; other events are still sent by the Groups.
+        <div class="tw-mt-1">Rules ផ្ញើសារតែសម្រាប់ព្រឹត្តិការណ៍ដែលបានប្ដូរទៅ Rules នៅ tab Compare ប៉ុណ្ណោះ — ព្រឹត្តិការណ៍ផ្សេងទៀតនៅតែផ្ញើតាម Groups។</div>
     </div>
 
     <div class="tw-bg-white tw-rounded-lg tw-shadow-sm tw-border tw-p-4 tw-mb-4">

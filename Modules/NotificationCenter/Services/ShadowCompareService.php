@@ -46,12 +46,7 @@ class ShadowCompareService
                 return null;
             }
 
-            $payload = array_filter([
-                'location_id' => $options['location_id'] ?? $data['location_id'] ?? null,
-                'from_location_id' => $data['from_location_id'] ?? null,
-                'to_location_id' => $data['to_location_id'] ?? null,
-                'amount' => $data['amount'] ?? null,
-            ], fn ($v) => $v !== null && $v !== '');
+            $payload = RuleService::payloadFrom($data, $options);
 
             $legacy = [];
             foreach ($legacyRecipients as $r) {
@@ -86,7 +81,9 @@ class ShadowCompareService
             }
             // Businesses that have rules for this event but no legacy group must be checked too.
             foreach (NotificationRule::active()->forEvent($eventKey)->distinct()->pluck('business_id') as $bid) {
-                $byBusiness[(int) $bid] = $byBusiness[(int) $bid] ?? [];
+                if ($defaultBusinessId === null || (int) $bid === (int) $defaultBusinessId) {
+                    $byBusiness[(int) $bid] = $byBusiness[(int) $bid] ?? [];
+                }
             }
 
             $logs = [];
@@ -98,17 +95,10 @@ class ShadowCompareService
                 }
 
                 $rules = [];
-                $ruleRows = NotificationRule::forBusiness($businessId)->active()->forEvent($eventKey)
-                    ->with(['destinations' => fn ($q) => $q->where('nc_destinations.business_id', $businessId)->where('is_active', true)])
-                    ->orderBy('id')->get();
-                foreach ($ruleRows as $rule) {
-                    $locations = array_map('intval', (array) (((array) $rule->conditions)['location_ids'] ?? []));
-                    foreach ($rule->destinations as $d) {
-                        /** @var NotificationDestination $d */
-                        foreach ($locations ?: [null] as $loc) {
-                            $this->addTarget($rules, (string) $d->chat_id, (int) $d->threadId(), $loc,
-                                (bool) $rule->send_text, (bool) $rule->send_pdf, 'rule_ids', $rule->id);
-                        }
+                foreach ($this->rules->reportTargets($eventKey, $businessId) as $t) {
+                    foreach ($t->rule_ids as $ruleId) {
+                        $this->addTarget($rules, (string) $t->chat_id, (int) $t->message_thread_id, $t->location_id,
+                            (bool) $t->send_text, (bool) $t->send_pdf, 'rule_ids', $ruleId);
                     }
                 }
 

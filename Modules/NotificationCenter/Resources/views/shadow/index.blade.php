@@ -12,7 +12,7 @@
                     {{ $enabled ? 'ON' : 'OFF' }}
                 </span>
             </h1>
-            <p class="tw-text-sm tw-text-gray-500 tw-mt-1 tw-mb-0">ប្រៀបធៀបថា Rules នឹងផ្ញើទៅកន្លែងដូចគ្នានឹង Groups ចាស់ឬទេ។ Rules មិនទាន់ផ្ញើសារពិតនៅឡើយទេ។</p>
+            <p class="tw-text-sm tw-text-gray-500 tw-mt-1 tw-mb-0">ប្រៀបធៀបថា Rules ផ្ញើទៅកន្លែងដូចគ្នានឹង Groups ចាស់ឬទេ។</p>
         </div>
         <div class="tw-flex tw-items-center tw-gap-2 tw-flex-wrap">
             @if($canToggle)
@@ -32,8 +32,26 @@
     </div>
 
     <div class="tw-bg-amber-50 tw-border tw-border-amber-200 tw-rounded-lg tw-p-3 tw-mb-4 tw-text-sm tw-text-amber-800">
-        <strong>Shadow compare mode.</strong> For every real notification the old Groups send, the system records where the new Rules <em>would</em> send it. Nothing is sent by Rules.
-        <div class="tw-mt-1">នេះគ្រាន់តែជាការប្រៀបធៀបប៉ុណ្ណោះ — Rules មិនផ្ញើសារពិតទេ។</div>
+        <strong>How it works.</strong> Each event is sent by the old Groups until you switch it to Rules below. Either way, every send is compared: the side that is not sending only records where it <em>would</em> send.
+        <div class="tw-mt-1">ព្រឹត្តិការណ៍នីមួយៗ ផ្ញើតាម Groups ចាស់ រហូតដល់អ្នកប្ដូរទៅ Rules ខាងក្រោម។ ខាងដែលមិនផ្ញើ គ្រាន់តែកត់ត្រាសម្រាប់ប្រៀបធៀបប៉ុណ្ណោះ។</div>
+    </div>
+
+    {{-- Who sends --}}
+    <div class="tw-bg-white tw-rounded-lg tw-shadow-sm tw-border tw-p-4 tw-mb-4">
+        <h2 class="tw-text-sm tw-font-semibold tw-text-gray-700 tw-mb-1">Who sends</h2>
+        <p class="tw-text-xs tw-text-gray-500 tw-mb-3">ជ្រើសថាព្រឹត្តិការណ៍នីមួយៗ ផ្ញើតាម Groups ចាស់ ឬតាម Rules ថ្មី។ អាចប្ដូរត្រឡប់មកវិញបានគ្រប់ពេល។</p>
+        <div class="table-responsive">
+            <table class="tw-w-full tw-text-sm">
+                <thead class="tw-bg-gray-50 tw-border-b"><tr>
+                    <th class="tw-px-3 tw-py-2 tw-text-left tw-font-medium tw-text-gray-600">Event</th>
+                    <th class="tw-px-3 tw-py-2 tw-text-left tw-font-medium tw-text-gray-600">Sending with</th>
+                    <th class="tw-px-3 tw-py-2 tw-text-left tw-font-medium tw-text-gray-600">Active rules</th>
+                    <th class="tw-px-3 tw-py-2 tw-text-left tw-font-medium tw-text-gray-600">Last 7 days</th>
+                    <th class="tw-px-3 tw-py-2 tw-text-left tw-font-medium tw-text-gray-600">Action</th>
+                </tr></thead>
+                <tbody id="nc_routing_tbody" class="tw-divide-y"><tr><td colspan="5" class="tw-px-3 tw-py-4 tw-text-center tw-text-gray-400">Loading...</td></tr></tbody>
+            </table>
+        </div>
     </div>
 
     {{-- Summary --}}
@@ -135,7 +153,9 @@ $(document).ready(function () {
     var urls = {
         list: @json(route('notificationcenter.shadow.list')),
         toggle: @json(route('notificationcenter.shadow.toggle')),
-        clear: @json(route('notificationcenter.shadow.clear'))
+        clear: @json(route('notificationcenter.shadow.clear')),
+        routing: @json(route('notificationcenter.routing.index')),
+        routingUpdate: @json(route('notificationcenter.routing.update'))
     };
     var currentPage = 1, lastPage = 1, totalRows = 0, listSeq = 0;
 
@@ -180,6 +200,123 @@ $(document).ready(function () {
             $badge.removeClass('tw-bg-green-100 tw-text-green-700').addClass('tw-bg-gray-200 tw-text-gray-600').text('OFF');
             $('#nc_shadow_toggle_label').text('Turn ON');
         }
+    }
+
+    function renderRoutingRows(events) {
+        events = events || [];
+        if (!events.length) {
+            $('#nc_routing_tbody').html('<tr><td colspan="5" class="tw-px-3 tw-py-4 tw-text-center tw-text-gray-400">No events.</td></tr>');
+            return;
+        }
+        var html = '';
+        events.forEach(function (ev) {
+            var mode = String(ev.mode || 'legacy');
+            var isRules = mode === 'rules';
+            var eventKey = escapeHtml(ev.event_key || '');
+            var label = escapeHtml(ev.event_label || ev.event_key || '');
+            var sendingRules = parseInt(ev.sending_rules || 0, 10);
+            var compared = parseInt(ev.compared_7d || 0, 10);
+            var mismatched = parseInt(ev.mismatched_7d || 0, 10);
+            var switchedAt = escapeHtml(ev.switched_at || '');
+            var switchedBy = escapeHtml(ev.switched_by || '');
+
+            var modeBadge = isRules
+                ? '<span class="tw-inline-flex tw-items-center tw-px-2 tw-py-0.5 tw-rounded tw-text-xs tw-font-medium tw-bg-green-100 tw-text-green-700">Rules</span>'
+                : '<span class="tw-inline-flex tw-items-center tw-px-2 tw-py-0.5 tw-rounded tw-text-xs tw-font-medium tw-bg-gray-200 tw-text-gray-700">Groups</span>';
+            var since = '';
+            if (switchedAt) {
+                since = '<div class="tw-text-xs tw-text-gray-400 tw-mt-1">since ' + switchedAt + (switchedBy ? ' by ' + switchedBy : '') + '</div>';
+            }
+
+            var activeRules = '<span class="tw-text-gray-800">' + escapeHtml(String(sendingRules)) + '</span>';
+            if (sendingRules === 0) {
+                activeRules = '<span class="tw-text-red-600 tw-font-medium">' + escapeHtml(String(sendingRules)) + '</span>'
+                    + '<div class="tw-text-xs tw-text-red-500">no rule can send</div>';
+            }
+
+            var last7 = '<span class="tw-text-gray-400">not compared yet</span>';
+            if (compared > 0) {
+                var mismatchPart = mismatched > 0
+                    ? '<span class="tw-text-red-600">' + escapeHtml(String(mismatched)) + ' mismatch</span>'
+                    : '<span class="tw-text-green-600">all match</span>';
+                last7 = '<span class="tw-text-gray-700">' + escapeHtml(String(compared)) + ' compared</span> · ' + mismatchPart;
+            }
+
+            var action = '';
+            if (canManage) {
+                if (isRules) {
+                    action = '<button type="button" class="btn btn-warning btn-xs nc-routing-action" data-event-key="' + eventKey + '" data-mode="rules">Back to Groups</button>';
+                } else {
+                    var disabledAttr = sendingRules === 0 ? ' disabled="disabled"' : '';
+                    action = '<button type="button" class="btn btn-primary btn-xs nc-routing-action" data-event-key="' + eventKey + '" data-mode="legacy"' + disabledAttr + '>Switch to Rules</button>';
+                }
+            } else {
+                action = '<span class="tw-text-xs tw-text-gray-400">—</span>';
+            }
+
+            html += '<tr>'
+                + '<td class="tw-px-3 tw-py-2 tw-text-gray-800">' + label + '</td>'
+                + '<td class="tw-px-3 tw-py-2">' + modeBadge + since + '</td>'
+                + '<td class="tw-px-3 tw-py-2">' + activeRules + '</td>'
+                + '<td class="tw-px-3 tw-py-2 tw-text-sm">' + last7 + '</td>'
+                + '<td class="tw-px-3 tw-py-2">' + action + '</td>'
+                + '</tr>';
+        });
+        $('#nc_routing_tbody').html(html);
+    }
+
+    function loadRouting() {
+        $('#nc_routing_tbody').html('<tr><td colspan="5" class="tw-px-3 tw-py-4 tw-text-center tw-text-gray-400">Loading...</td></tr>');
+        $.ajax({
+            method: 'GET', url: urls.routing, dataType: 'json',
+            success: function (res) {
+                if (!res || res.success !== true) {
+                    $('#nc_routing_tbody').html('<tr><td colspan="5" class="tw-px-3 tw-py-4 tw-text-center tw-text-red-500">Failed to load.</td></tr>');
+                    ncToast.error((res && res.msg) ? res.msg : 'Failed to load routing.');
+                    return;
+                }
+                renderRoutingRows(res.events || []);
+            },
+            error: function (xhr) {
+                $('#nc_routing_tbody').html('<tr><td colspan="5" class="tw-px-3 tw-py-4 tw-text-center tw-text-red-500">Failed to load.</td></tr>');
+                ncToast.error(errorMessage(xhr));
+            }
+        });
+    }
+
+    function postRoutingUpdate(eventKey, mode, force, $btn) {
+        var pending = parseInt($btn.data('nc-pending') || 0, 10) + 1;
+        $btn.data('nc-pending', pending);
+        if (pending === 1) { setBusy($btn, true, 'Saving...'); }
+        function done() {
+            var left = parseInt($btn.data('nc-pending') || 0, 10) - 1;
+            $btn.data('nc-pending', left);
+            if (left > 0) { return; }
+            $btn.removeData('nc-pending');
+            setBusy($btn, false);
+        }
+        function ask(msg) {
+            if (window.confirm(String(msg || 'Continue?'))) { postRoutingUpdate(eventKey, mode, true, $btn); }
+        }
+        $.ajax({
+            method: 'POST', url: urls.routingUpdate, dataType: 'json',
+            data: { _token: csrfToken, event_key: eventKey, mode: mode, force: force ? 1 : 0 },
+            success: function (res) {
+                if (res && res.needs_confirm === true) { ask(res.msg); return; }
+                if (!res || res.success !== true) {
+                    ncToast.error((res && res.msg) ? res.msg : 'Update failed.');
+                    return;
+                }
+                ncToast.success(res.msg || 'Updated.');
+                renderRoutingRows(res.events || []);
+            },
+            error: function (xhr) {
+                var body = xhr && xhr.responseJSON ? xhr.responseJSON : null;
+                if (xhr && xhr.status === 409 && body && body.needs_confirm === true) { ask(body.msg); return; }
+                ncToast.error(errorMessage(xhr));
+            },
+            complete: done
+        });
     }
 
     function renderSummary(summary) {
@@ -346,6 +483,19 @@ $(document).ready(function () {
         });
     }
 
+    $('#nc_routing_tbody').on('click', '.nc-routing-action', function () {
+        var $btn = $(this);
+        var eventKey = $btn.attr('data-event-key');
+        var currentMode = $btn.attr('data-mode');
+        var targetMode = (currentMode === 'rules') ? 'legacy' : 'rules';
+        if (targetMode === 'rules') {
+            if (!window.confirm('From now on this event is sent by the Rules, not by the Groups. Continue?')) { return; }
+        } else {
+            if (!window.confirm('Send this event with the old Groups again?')) { return; }
+        }
+        postRoutingUpdate(eventKey, targetMode, 0, $btn);
+    });
+
     $('#nc_shadow_filter_status, #nc_shadow_filter_event').on('change', function () { currentPage = 1; loadList(); });
     $('#nc_shadow_refresh_btn').on('click', function () { loadList(); });
     $('#nc_shadow_prev_btn').on('click', function () { if (currentPage > 1) { currentPage -= 1; loadList(); } });
@@ -354,6 +504,7 @@ $(document).ready(function () {
     if (canManage) { $('#nc_shadow_clear_btn').on('click', doClear); }
 
     updateEnabledUi();
+    loadRouting();
     loadList();
 });
 </script>
