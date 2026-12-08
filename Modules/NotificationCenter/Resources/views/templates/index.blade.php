@@ -14,6 +14,7 @@
         <span class="tw-text-xs tw-text-gray-500">Shared by all businesses — only the platform admin can change them.</span>
         @endif
     </div>
+    <div data-nc-region="templates-list"@if($templates->isEmpty() && $templates->currentPage() > 1) data-nc-page-gone="{{ $templates->url(max(1, $templates->lastPage())) }}"@endif>
     <div class="tw-bg-white tw-rounded-lg tw-shadow-sm tw-border">
         <table class="tw-w-full tw-text-sm">
             <thead class="tw-bg-gray-50 tw-border-b">
@@ -36,7 +37,7 @@
                         @if(\Modules\NotificationCenter\Services\PlatformAdmin::check())
                         <button type="button" class="tw-dw-btn tw-dw-btn-xs tw-dw-btn-outline tw-dw-btn-info nt-edit-btn"
                                 data-template="{{ json_encode(['id' => $template->id, 'title' => $template->title, 'module_type' => $template->module_type, 'message_template' => $template->message_template, 'pdf_template_view' => (string) $template->pdf_template_view, 'active' => (bool) $template->active], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) }}">Edit</button>
-                        <form action="{{ route('notificationcenter.templates.destroy', $template->id) }}" method="POST" class="tw-inline"
+                        <form action="{{ route('notificationcenter.templates.destroy', $template->id) }}" method="POST" class="tw-inline" data-nc-ajax
                               data-nc-confirm="Delete the template {{ $template->title }}? Rules that use it go back to the default message."
                               data-nc-confirm-title="Delete template">
                             @csrf @method('DELETE')
@@ -52,6 +53,7 @@
         </table>
     </div>
     <div class="tw-mt-3">{{ $templates->links() }}</div>
+    </div>
 </div>
 
 @if(\Modules\NotificationCenter\Services\PlatformAdmin::check())
@@ -87,7 +89,6 @@
         }
         $('#nt_new_btn').on('click', function() { openTemplateForm(null); });
         $(document).on('click', '.nt-edit-btn', function() { openTemplateForm($(this).data('template')); });
-        $ntForm.on('submit', function() { $('#nt_form_submit').prop('disabled', true); });
         $('#nt_form_modal').on('shown.bs.modal', function() { $('#nt_f_title').trigger('focus'); });
 
         // Reopen with the old input after a validation error; ?new=1 / ?edit=ID open it from a link.

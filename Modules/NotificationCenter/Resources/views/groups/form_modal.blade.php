@@ -19,7 +19,7 @@
 @endphp
 <div class="modal fade" id="ng_form_modal" tabindex="-1" role="dialog" aria-labelledby="ng_form_title">
     <div class="modal-dialog" role="document">
-        <form class="modal-content" id="ng_form" method="POST"
+        <form class="modal-content" id="ng_form" method="POST" data-nc-ajax
               action="{{ route('notificationcenter.groups.store') }}"
               data-store-url="{{ route('notificationcenter.groups.store') }}"
               data-update-url="{{ route('notificationcenter.groups.update', '__ID__') }}">

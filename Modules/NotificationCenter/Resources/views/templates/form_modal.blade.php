@@ -14,7 +14,7 @@
 @endphp
 <div class="modal fade" id="nt_form_modal" tabindex="-1" role="dialog" aria-labelledby="nt_form_title">
     <div class="modal-dialog modal-lg" role="document">
-        <form class="modal-content" id="nt_form" method="POST"
+        <form class="modal-content" id="nt_form" method="POST" data-nc-ajax
               action="{{ route('notificationcenter.templates.store') }}"
               data-store-url="{{ route('notificationcenter.templates.store') }}"
               data-update-url="{{ route('notificationcenter.templates.update', '__ID__') }}">

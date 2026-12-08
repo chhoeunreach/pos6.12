@@ -142,24 +142,160 @@
             $m.modal('show');
         };
 
+        function escapeText(value) {
+            return String(value === undefined || value === null ? '' : value)
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+        }
+        function toast(type, msg) {
+            if (window.toastr && typeof window.toastr[type] === 'function') {
+                window.toastr[type](escapeText(msg));
+            }
+        }
+
+        /**
+         * Re-render the parts of this tab marked data-nc-region="name" from a fresh GET of the page,
+         * so a save shows up without leaving or reloading the page.
+         */
+        var pendingSubmits = 0;   // background saves still running
+        var refreshWanted = false; // a refresh asked for while saves were running
+        var refreshSeq = 0;        // only the newest refresh may change the page
+        window.ncRefreshRegions = function () {
+            var $ = window.jQuery;
+            if (!$('[data-nc-region]').length) { return; }
+            // Never redraw rows whose own request is still running (their buttons would come back enabled).
+            if (pendingSubmits > 0) { refreshWanted = true; return; }
+            refreshWanted = false;
+            var seq = ++refreshSeq;
+            $.ajax({ url: window.location.href, method: 'GET', dataType: 'html', cache: false }).done(function (html) {
+                if (seq !== refreshSeq || pendingSubmits > 0) {
+                    if (pendingSubmits > 0) { refreshWanted = true; }
+                    return;
+                }
+                var $doc = $('<div>').append($.parseHTML(String(html)));
+                // This page of the list became empty (its last row was deleted): show the last page that has rows.
+                var gone = $doc.find('[data-nc-page-gone]').first().attr('data-nc-page-gone');
+                if (gone && window.history && window.history.replaceState) {
+                    window.history.replaceState(null, '', gone);
+                    window.ncRefreshRegions();
+                    return;
+                }
+                $('[data-nc-region]').each(function () {
+                    var key = $(this).attr('data-nc-region');
+                    var $fresh = $doc.find('[data-nc-region]').filter(function () { return $(this).attr('data-nc-region') === key; }).first();
+                    if ($fresh.length) { $(this).replaceWith($fresh); }
+                });
+            });
+        };
+
+        function showErrors($form, messages) {
+            var $ = window.jQuery;
+            $form.find('.nc-ajax-errors').remove();
+            if (!messages.length) { return; }
+            var $body = $form.find('.modal-body').first();
+            if (!$body.length) { return; }
+            var $list = $('<ul class="list-unstyled" style="margin:0;"></ul>');
+            $.each(messages, function (i, msg) { $list.append($('<li></li>').text(String(msg))); });
+            $body.prepend($('<div class="alert alert-danger nc-ajax-errors"></div>').append($list));
+            $body.scrollTop(0);
+        }
+
+        function ajaxSubmit(form) {
+            var $ = window.jQuery;
+            var $f = $(form);
+            if (form.ncBusy) { return; }
+            form.ncBusy = true;
+            // The modal may be closed and reopened for another record while this request runs:
+            // then its answer must not close the new form or show errors in it.
+            var openSeq = form.ncOpenSeq || 0;
+            var isCurrent = function () { return (form.ncOpenSeq || 0) === openSeq; };
+            var $btn = $f.find('button[type="submit"]');
+            var label = $btn.map(function () { return this.innerHTML; }).get();
+            $btn.prop('disabled', true).first().html('<i class="fa fa-spinner fa-spin"></i> ' + escapeText($btn.first().text().trim() || 'Saving'));
+            $f.find('.nc-ajax-errors').remove();
+            pendingSubmits++;
+
+            $.ajax({
+                url: form.getAttribute('action'),
+                method: 'POST',
+                data: new FormData(form),
+                processData: false,
+                contentType: false,
+                dataType: 'json',
+                headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+            }).done(function (res) {
+                if (res && res.success) {
+                    toast('success', res.msg || 'Saved');
+                    if (isCurrent()) {
+                        $f.find('input[type="password"]').val('');
+                        var $modal = $f.closest('.modal');
+                        if ($modal.length) { $modal.modal('hide'); }
+                    }
+                    $f.trigger('nc:saved', [res]);
+                } else {
+                    var msg = (res && res.msg) ? res.msg : 'Something went wrong';
+                    toast('error', msg);
+                    if (isCurrent()) { showErrors($f, [msg]); }
+                }
+                // Refresh after a refused action too: the server may still have changed the row (e.g. a retry).
+                refreshWanted = true;
+            }).fail(function (xhr) {
+                var json = xhr.responseJSON || {};
+                var messages = [];
+                if (xhr.status === 422 && json.errors) {
+                    $.each(json.errors, function (field, list) { messages = messages.concat(list); });
+                } else if (xhr.status === 419) {
+                    messages = ['Your session expired. Please reload the page and try again.'];
+                } else if (xhr.status === 403) {
+                    messages = [json.message || 'You are not allowed to do this.'];
+                } else {
+                    messages = [json.msg || json.message || ('Something went wrong (HTTP ' + xhr.status + ')')];
+                }
+                if (isCurrent()) { showErrors($f, messages); }
+                toast('error', messages[0]);
+            }).always(function () {
+                form.ncBusy = false;
+                $btn.each(function (i) { this.innerHTML = label[i]; }).prop('disabled', false);
+                pendingSubmits = Math.max(0, pendingSubmits - 1);
+                if (pendingSubmits === 0 && refreshWanted) { window.ncRefreshRegions(); }
+            });
+        }
+
         function bindForms() {
             var $ = window.jQuery;
             if (!$) { return; }
-            $(document).on('submit', 'form[data-nc-confirm]', function (e) {
+            // Forms marked data-nc-ajax stay on the page; data-nc-confirm asks first.
+            $(document).on('submit', 'form[data-nc-ajax], form[data-nc-confirm]', function (e) {
                 var form = this;
-                if (form.getAttribute('data-nc-confirmed') === '1') { return; }
-                e.preventDefault();
                 var $f = $(form);
-                window.ncConfirm({
-                    title: $f.attr('data-nc-confirm-title') || 'Are you sure?',
-                    message: $f.attr('data-nc-confirm') || '',
-                    confirmText: $f.attr('data-nc-confirm-text') || '',
-                    type: $f.attr('data-nc-confirm-type') || 'danger'
-                }, function () {
-                    form.setAttribute('data-nc-confirmed', '1');
-                    $f.find('button[type="submit"]').prop('disabled', true);
-                    form.submit();
-                });
+                var ajax = form.hasAttribute('data-nc-ajax');
+                var go = function () {
+                    if (ajax) {
+                        ajaxSubmit(form);
+                    } else {
+                        form.setAttribute('data-nc-confirmed', '1');
+                        $f.find('button[type="submit"]').prop('disabled', true);
+                        form.submit();
+                    }
+                };
+                if (!ajax && form.getAttribute('data-nc-confirmed') === '1') { return; }
+                e.preventDefault();
+                if (form.hasAttribute('data-nc-confirm')) {
+                    window.ncConfirm({
+                        title: $f.attr('data-nc-confirm-title') || 'Are you sure?',
+                        message: $f.attr('data-nc-confirm') || '',
+                        confirmText: $f.attr('data-nc-confirm-text') || '',
+                        type: $f.attr('data-nc-confirm-type') || 'danger'
+                    }, go);
+                } else {
+                    go();
+                }
+            });
+            // A modal form opens without the errors of its last attempt.
+            $(document).on('show.bs.modal', '.modal', function (e) {
+                if (e.target !== this) { return; }
+                $(this).find('.nc-ajax-errors').remove();
+                $(this).find('form[data-nc-ajax]').each(function () { this.ncOpenSeq = (this.ncOpenSeq || 0) + 1; });
             });
         }
         if (document.readyState === 'loading') {

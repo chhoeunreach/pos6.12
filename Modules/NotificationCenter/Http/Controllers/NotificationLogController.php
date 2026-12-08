@@ -9,6 +9,8 @@ use Modules\NotificationCenter\Services\NotificationService;
 
 class NotificationLogController extends Controller
 {
+    use \Modules\NotificationCenter\Http\Controllers\Concerns\RespondsToModal;
+
     public function index(Request $request)
     {
         $this->authorizeLogs();
@@ -26,7 +28,7 @@ class NotificationLogController extends Controller
 
         $log = $this->scoped($businessId)->with(['group', 'destination'])->findOrFail($id);
         if ($log->status !== 'failed') {
-            return redirect()->back()->with('status', ['success' => false, 'msg' => 'Only failed messages can be retried']);
+            return $this->respondStatus(['success' => false, 'msg' => 'Only failed messages can be retried'], redirect()->back());
         }
 
         $recipient = [];
@@ -56,13 +58,12 @@ class NotificationLogController extends Controller
         }
 
         if (empty($recipient)) {
-            return redirect()->back()
-                ->with('status', ['success' => false, 'msg' => 'Cannot retry: no recipient found']);
+            return $this->respondStatus(['success' => false, 'msg' => 'Cannot retry: no recipient found'], redirect()->back());
         }
 
         // Claim it so a double click or a second tab cannot send it twice.
         if (NotificationLog::where('id', $log->id)->where('status', 'failed')->update(['status' => 'retried']) !== 1) {
-            return redirect()->back()->with('status', ['success' => false, 'msg' => 'Already retried']);
+            return $this->respondStatus(['success' => false, 'msg' => 'Already retried'], redirect()->back());
         }
 
         $result = $service->sendToRecipient(
@@ -78,8 +79,7 @@ class NotificationLogController extends Controller
             ]
         );
 
-        return redirect()->back()
-            ->with('status', ['success' => $result['success'], 'msg' => $result['success'] ? 'Retry sent' : 'Retry failed']);
+        return $this->respondStatus(['success' => $result['success'], 'msg' => $result['success'] ? 'Retry sent' : 'Retry failed'], redirect()->back());
     }
 
     /**

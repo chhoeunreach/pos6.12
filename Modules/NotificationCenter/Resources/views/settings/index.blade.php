@@ -33,6 +33,7 @@
         </div>
     </div>
 
+    <div data-nc-region="settings-cards">
     {{-- 1. Telegram & delivery --}}
     <div class="nc-card">
         <div class="nc-card-head">
@@ -116,19 +117,20 @@
             Send a daily or weekly stock report for a chosen day to every stock report Group, without waiting for the schedule.
         </div>
     </div>
+    </div>
 </div>
 
 {{-- ===== Modal: Telegram & delivery ===== --}}
 <div class="modal fade" id="nc_set_general" tabindex="-1" role="dialog" aria-labelledby="nc_set_general_title">
     <div class="modal-dialog" role="document">
-        <form class="modal-content" action="{{ route('notificationcenter.settings.update') }}" method="POST" autocomplete="off">
+        <form class="modal-content" action="{{ route('notificationcenter.settings.update') }}" method="POST" autocomplete="off" data-nc-ajax>
             @csrf
             <input type="hidden" name="_nc_form" value="general">
             <div class="modal-header">
                 <button type="button" class="close" data-dismiss="modal" aria-label="Close">&times;</button>
                 <h4 class="modal-title" id="nc_set_general_title">Telegram &amp; delivery</h4>
             </div>
-            <div class="modal-body">
+            <div class="modal-body" data-nc-region="settings-general-body">
                 @if($failed === 'general')
                     <div class="alert alert-danger"><ul class="list-unstyled" style="margin:0;">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>
                 @endif
@@ -194,7 +196,7 @@
 {{-- ===== Modal: Stock report schedule ===== --}}
 <div class="modal fade" id="nc_set_stock" tabindex="-1" role="dialog" aria-labelledby="nc_set_stock_title">
     <div class="modal-dialog modal-lg" role="document">
-        <form class="modal-content" action="{{ route('notificationcenter.settings.stock-report') }}" method="POST">
+        <form class="modal-content" action="{{ route('notificationcenter.settings.stock-report') }}" method="POST" data-nc-ajax>
             @csrf
             <input type="hidden" name="_nc_form" value="stock">
             <div class="modal-header">
@@ -287,7 +289,7 @@
 {{-- ===== Modal: Send now ===== --}}
 <div class="modal fade" id="nc_set_send" tabindex="-1" role="dialog" aria-labelledby="nc_set_send_title">
     <div class="modal-dialog" role="document">
-        <form class="modal-content" id="nc_send_now_form" action="{{ route('notificationcenter.settings.stock-report.send-now') }}" method="POST">
+        <form class="modal-content" id="nc_send_now_form" action="{{ route('notificationcenter.settings.stock-report.send-now') }}" method="POST" data-nc-ajax>
             @csrf
             <input type="hidden" name="_nc_form" value="send">
             <div class="modal-header">
@@ -336,12 +338,6 @@
         var modals = { general: '#nc_set_general', stock: '#nc_set_stock', send: '#nc_set_send' };
         if (failed && modals[failed]) { $(modals[failed]).modal('show'); }
 
-        $('#nc_set_general form, #nc_set_stock form').on('submit', function () {
-            $(this).find('button[type="submit"]').prop('disabled', true);
-        });
-        $('#nc_send_now_form').on('submit', function () {
-            $('#nc_send_now_btn').prop('disabled', true).html('<i class="fa fa-spinner fa-spin"></i> កំពុងផ្ញើ...');
-        });
     });
 </script>
 @endsection

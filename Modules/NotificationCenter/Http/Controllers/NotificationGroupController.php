@@ -17,6 +17,8 @@ use Modules\NotificationCenter\Services\TelegramService;
 
 class NotificationGroupController extends Controller
 {
+    use \Modules\NotificationCenter\Http\Controllers\Concerns\RespondsToModal;
+
     public function index()
     {
         $business_id = request()->session()->get('user.business_id');
@@ -96,8 +98,7 @@ class NotificationGroupController extends Controller
 
         NotificationGroup::create($data);
 
-        return redirect()->route('notificationcenter.groups.index')
-            ->with('status', ['success' => true, 'msg' => __('lang_v1.success')]);
+        return $this->respondStatus(['success' => true, 'msg' => __('lang_v1.success')], redirect()->route('notificationcenter.groups.index'));
     }
 
     /** The form is a modal on the Groups page now; keep this URL working. */
@@ -132,16 +133,14 @@ class NotificationGroupController extends Controller
 
         $group->update($data);
 
-        return redirect()->route('notificationcenter.groups.index')
-            ->with('status', ['success' => true, 'msg' => __('lang_v1.success')]);
+        return $this->respondStatus(['success' => true, 'msg' => __('lang_v1.success')], redirect()->route('notificationcenter.groups.index'));
     }
 
     public function destroy($id)
     {
         $this->findGroup($id)->delete();
 
-        return redirect()->route('notificationcenter.groups.index')
-            ->with('status', ['success' => true, 'msg' => __('lang_v1.deleted_success')]);
+        return $this->respondStatus(['success' => true, 'msg' => __('lang_v1.deleted_success')], redirect()->route('notificationcenter.groups.index'));
     }
 
     public function downloadTemplate()
@@ -503,11 +502,9 @@ class NotificationGroupController extends Controller
         $result = $telegram->sendText($group->chat_id, 'Test message from Notification Center');
 
         if ($result['success']) {
-            return redirect()->back()
-                ->with('status', ['success' => true, 'msg' => 'Test message sent']);
+            return $this->respondStatus(['success' => true, 'msg' => 'Test message sent'], redirect()->back());
         }
 
-        return redirect()->back()
-            ->with('status', ['success' => false, 'msg' => 'Test failed: '.($result['error'] ?? 'Unknown error')]);
+        return $this->respondStatus(['success' => false, 'msg' => 'Test failed: '.($result['error'] ?? 'Unknown error')], redirect()->back());
     }
 }

@@ -29,6 +29,7 @@
         </div>
     </div>
 
+    <div data-nc-region="groups-list">
     @foreach($sections as $section)
     @continue($section['code'] === null && $section['groups']->isEmpty())
     <div class="tw-mb-6">
@@ -71,13 +72,13 @@
                         <td class="tw-px-4 tw-py-3 tw-text-right tw-space-x-1">
                             <button type="button" class="tw-dw-btn tw-dw-btn-xs tw-dw-btn-outline tw-dw-btn-info ng-edit-btn"
                                     data-group="{{ json_encode(['id' => $group->id, 'name' => $group->name, 'chat_id' => $group->chat_id, 'module_type' => $group->module_type, 'direction' => (string) $group->direction, 'location_id' => (string) $group->location_id, 'send_text' => (bool) $group->send_text, 'send_pdf' => (bool) $group->send_pdf, 'active' => (bool) $group->active], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) }}">Edit</button>
-                            <form action="{{ route('notificationcenter.groups.test', $group->id) }}" method="POST" class="tw-inline"
+                            <form action="{{ route('notificationcenter.groups.test', $group->id) }}" method="POST" class="tw-inline" data-nc-ajax
                                   data-nc-confirm="Send a real test message to {{ $group->name }} ({{ $group->chat_id }})?"
                                   data-nc-confirm-title="Send test message" data-nc-confirm-text="Send test" data-nc-confirm-type="primary">
                                 @csrf
                                 <button type="submit" class="tw-dw-btn tw-dw-btn-xs tw-dw-btn-outline tw-dw-btn-success">Test</button>
                             </form>
-                            <form action="{{ route('notificationcenter.groups.destroy', $group->id) }}" method="POST" class="tw-inline"
+                            <form action="{{ route('notificationcenter.groups.destroy', $group->id) }}" method="POST" class="tw-inline" data-nc-ajax
                                   data-nc-confirm="Delete the Telegram group {{ $group->name }}? It will stop receiving notifications."
                                   data-nc-confirm-title="Delete group">
                                 @csrf @method('DELETE')
@@ -93,6 +94,7 @@
         </div>
     </div>
     @endforeach
+    </div>
 </div>
 
 {{-- Import Modal --}}
@@ -217,7 +219,6 @@
         }
         $('#ng_new_btn').on('click', function() { openGroupForm(null); });
         $(document).on('click', '.ng-edit-btn', function() { openGroupForm($(this).data('group')); });
-        $ngForm.on('submit', function() { $('#ng_form_submit').prop('disabled', true); });
         $('#ng_form_modal').on('shown.bs.modal', function() { $('#ng_f_name').trigger('focus'); });
 
         // Reopen with the old input after a validation error; ?new=1 / ?edit=ID open it from a link.
@@ -360,7 +361,7 @@
         $('#nc_direction_modal').on('hidden.bs.modal', function() {
             if (window.nc_direction_changed) {
                 window.nc_direction_changed = false;
-                window.location.reload();
+                window.ncRefreshRegions();
             }
         });
     });

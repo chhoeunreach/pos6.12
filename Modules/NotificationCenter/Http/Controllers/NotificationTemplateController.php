@@ -8,6 +8,8 @@ use Modules\NotificationCenter\Entities\NotificationTemplate;
 
 class NotificationTemplateController extends Controller
 {
+    use \Modules\NotificationCenter\Http\Controllers\Concerns\RespondsToModal;
+
     public function index()
     {
         $this->authorizeView();
@@ -57,8 +59,7 @@ class NotificationTemplateController extends Controller
 
         NotificationTemplate::create($data);
 
-        return redirect()->route('notificationcenter.templates.index')
-            ->with('status', ['success' => true, 'msg' => __('lang_v1.success')]);
+        return $this->respondStatus(['success' => true, 'msg' => __('lang_v1.success')], redirect()->route('notificationcenter.templates.index'));
     }
 
     public function edit($id)
@@ -86,8 +87,7 @@ class NotificationTemplateController extends Controller
 
         $template->update($data);
 
-        return redirect()->route('notificationcenter.templates.index')
-            ->with('status', ['success' => true, 'msg' => __('lang_v1.success')]);
+        return $this->respondStatus(['success' => true, 'msg' => __('lang_v1.success')], redirect()->route('notificationcenter.templates.index'));
     }
 
     public function destroy($id)
@@ -95,8 +95,7 @@ class NotificationTemplateController extends Controller
         $this->authorizeWrite();
         NotificationTemplate::findOrFail($id)->delete();
 
-        return redirect()->route('notificationcenter.templates.index')
-            ->with('status', ['success' => true, 'msg' => __('lang_v1.deleted_success')]);
+        return $this->respondStatus(['success' => true, 'msg' => __('lang_v1.deleted_success')], redirect()->route('notificationcenter.templates.index'));
     }
 
     /**

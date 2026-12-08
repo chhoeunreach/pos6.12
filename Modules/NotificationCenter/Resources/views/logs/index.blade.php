@@ -18,6 +18,7 @@
             <p class="nc-page-sub">Every message sent to Telegram, newest first. Open a row for the full message; a failed one can be sent again.</p>
         </div>
     </div>
+    <div data-nc-region="logs-list"@if($logs->isEmpty() && $logs->currentPage() > 1) data-nc-page-gone="{{ $logs->url(max(1, $logs->lastPage())) }}"@endif>
     <div class="nc-card tw-overflow-x-auto">
         <table class="tw-w-full tw-text-sm">
             <thead class="tw-bg-gray-50 tw-border-b">
@@ -74,7 +75,7 @@
                         <button type="button" class="tw-dw-btn tw-dw-btn-xs tw-dw-btn-outline tw-dw-btn-info nc-log-view"
                                 data-log="{{ json_encode($detail, $ncJson) }}">View</button>
                         @if($log->status === 'failed')
-                        <form action="{{ route('notificationcenter.logs.retry', $log->id) }}" method="POST" class="tw-inline"
+                        <form action="{{ route('notificationcenter.logs.retry', $log->id) }}" method="POST" class="tw-inline" data-nc-ajax
                               data-nc-confirm="Send message #{{ $log->id }} to {{ $to }} again?"
                               data-nc-confirm-title="Retry message" data-nc-confirm-text="Retry" data-nc-confirm-type="warning">
                             @csrf
@@ -90,6 +91,7 @@
         </table>
     </div>
     <div class="tw-mt-3">{{ $logs->links() }}</div>
+    </div>
 </div>
 
 {{-- Log details --}}

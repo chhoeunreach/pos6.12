@@ -11,6 +11,8 @@ use Modules\NotificationCenter\Services\StockReportService;
 
 class NotificationSettingController extends Controller
 {
+    use \Modules\NotificationCenter\Http\Controllers\Concerns\RespondsToModal;
+
     public function index()
     {
         $this->authorizeSettings();
@@ -69,8 +71,7 @@ class NotificationSettingController extends Controller
             NotificationSetting::setValue($key, (string) $value);
         }
 
-        return redirect()->route('notificationcenter.settings.index')
-            ->with('status', ['success' => true, 'msg' => __('lang_v1.success')]);
+        return $this->respondStatus(['success' => true, 'msg' => __('lang_v1.success')], redirect()->route('notificationcenter.settings.index'));
     }
 
     public function updateStockReport(Request $request)
@@ -102,8 +103,7 @@ class NotificationSettingController extends Controller
             NotificationSetting::setValue($key, $value);
         }
 
-        return redirect()->route('notificationcenter.settings.index')
-            ->with('status', ['success' => true, 'msg' => __('lang_v1.success')]);
+        return $this->respondStatus(['success' => true, 'msg' => __('lang_v1.success')], redirect()->route('notificationcenter.settings.index'));
     }
 
     /**
@@ -132,8 +132,7 @@ class NotificationSettingController extends Controller
             $msg .= ' — '.implode('; ', array_slice($result['errors'], 0, 3));
         }
 
-        return redirect()->route('notificationcenter.settings.index')
-            ->with('status', ['success' => $ok, 'msg' => $msg]);
+        return $this->respondStatus(['success' => $ok, 'msg' => $msg], redirect()->route('notificationcenter.settings.index'));
     }
 
     protected function canManageToken(): bool
