@@ -36,6 +36,18 @@ return [
             'throw' => false,
         ],
 
+        /*
+         * Backup archives live OUTSIDE the web root on purpose. The 'local'
+         * disk above points at public/, so keeping backups there would make
+         * every archive downloadable by anyone who guesses the filename --
+         * and each archive contains a full mysqldump plus the .env file.
+         */
+        'backups' => [
+            'driver' => 'local',
+            'root' => storage_path('app/backups'),
+            'throw' => false,
+        ],
+
         'public' => [
             'driver' => 'local',
             'root' => storage_path('app/public'),

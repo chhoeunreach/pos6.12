@@ -3,6 +3,16 @@
 return [
     'bot_token' => env('TELEGRAM_BOT_TOKEN', ''),
 
+    // Chat that receives the scheduled database archives
+    // (see backup:database-telegram in app/Console/Kernel.php).
+    'backup_chat_id' => env('TELEGRAM_BACKUP_CHAT_ID', ''),
+
+    // Chat that receives backup FAILURE / health alerts.
+    'error_chat_id' => env('TELEGRAM_ERROR_CHAT_ID', ''),
+
+    // Human label used in the Telegram backup caption (product / accessory / services).
+    'backup_label' => env('TELEGRAM_BACKUP_LABEL', 'product'),
+
     // Stock transfer group mapping (match by Business Location name)
     // Values can be:
     // - a single chat_id string (ex: '-1001234567890')

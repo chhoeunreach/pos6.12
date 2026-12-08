@@ -214,8 +214,12 @@ return [
      */
     'monitor_backups' => [
         [
-            'name' => env('APP_NAME', 'laravel-backup'),
-            'disks' => env('BACKUP_DISK', 'local'),
+            // Must match backup.backup.name ('UltimatePOS'), otherwise spatie
+            // looks for a destination that doesn't exist and always reports
+            // the backups as unhealthy. (Literal, not config(): this file is
+            // evaluated while the config repository is still being populated.)
+            'name' => 'UltimatePOS',
+            'disks' => [env('BACKUP_DISK', 'backups')],
             'health_checks' => [
                 \Spatie\Backup\Tasks\Monitor\HealthChecks\MaximumAgeInDays::class => 1,
                 \Spatie\Backup\Tasks\Monitor\HealthChecks\MaximumStorageInMegabytes::class => 5000,
@@ -244,7 +248,7 @@ return [
          * No matter how you configure it the default strategy will never
          * delete the newest backup.
          */
-        'strategy' => \App\Backup\Cleanup\KeepLatestBackups::class,
+        'strategy' => \Spatie\Backup\Tasks\Cleanup\Strategies\DefaultStrategy::class,
 
         'default_strategy' => [
 
@@ -256,7 +260,7 @@ return [
             /*
              * The number of days for which daily backups must be kept.
              */
-            'keep_daily_backups_for_days' => 16,
+            'keep_daily_backups_for_days' => 21,
 
             /*
              * The number of weeks for which one weekly backup must be kept.
@@ -266,7 +270,7 @@ return [
             /*
              * The number of months for which one monthly backup must be kept.
              */
-            'keep_monthly_backups_for_months' => 4,
+            'keep_monthly_backups_for_months' => 6,
 
             /*
              * The number of years for which one yearly backup must be kept.
@@ -277,7 +281,7 @@ return [
              * After cleaning up the backups remove the oldest backup until
              * this amount of megabytes has been reached.
              */
-            'delete_oldest_backups_when_using_more_megabytes_than' => 5000,
+            'delete_oldest_backups_when_using_more_megabytes_than' => 2000,
         ],
     ],
 
