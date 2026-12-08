@@ -13,13 +13,33 @@ class NotificationTemplateController extends Controller
         $this->authorizeView();
         $templates = NotificationTemplate::latest()->paginate(25);
 
-        return view('notificationcenter::templates.index', compact('templates'));
+        // ?new=1 or ?edit=ID opens the Add/Edit modal on load (the old create/edit URLs land here).
+        $open_form = null;
+        if (request()->boolean('new')) {
+            $open_form = 'new';
+        } elseif (is_string($edit = request()->query('edit')) && ctype_digit($edit)
+            && \Modules\NotificationCenter\Services\PlatformAdmin::check()
+            && ($template = NotificationTemplate::find((int) $edit))) {
+            // Sent whole, because the template may be on another page of the list.
+            $open_form = [
+                'id' => $template->id,
+                'title' => $template->title,
+                'module_type' => $template->module_type,
+                'message_template' => $template->message_template,
+                'pdf_template_view' => (string) $template->pdf_template_view,
+                'active' => (bool) $template->active,
+            ];
+        }
+
+        return view('notificationcenter::templates.index', compact('templates', 'open_form'));
     }
 
+    /** The form is a modal on the Templates page now; keep this URL working. */
     public function create()
     {
         $this->authorizeWrite();
-        return view('notificationcenter::templates.create');
+
+        return redirect()->route('notificationcenter.templates.index', ['new' => 1]);
     }
 
     public function store(Request $request)
@@ -46,7 +66,7 @@ class NotificationTemplateController extends Controller
         $this->authorizeWrite();
         $template = NotificationTemplate::findOrFail($id);
 
-        return view('notificationcenter::templates.edit', compact('template'));
+        return redirect()->route('notificationcenter.templates.index', ['edit' => $template->id]);
     }
 
     public function update(Request $request, $id)

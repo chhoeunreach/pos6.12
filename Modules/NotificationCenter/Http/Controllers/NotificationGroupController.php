@@ -40,17 +40,36 @@ class NotificationGroupController extends Controller
             'groups' => $groups->filter(fn ($g) => $g->direction === null || $g->direction === '' || ! in_array($g->direction, $known, true))->values(),
         ];
 
-        return view('notificationcenter::groups.index', compact('sections'));
-    }
-
-    public function create()
-    {
-        $business_id = request()->session()->get('user.business_id');
         $business_locations = BusinessLocation::forDropdown($business_id, true);
-
         $directions = GroupDirectionService::options();
 
-        return view('notificationcenter::groups.create', compact('business_locations', 'directions'));
+        // ?new=1 or ?edit=ID opens the Add/Edit modal on load (the old create/edit URLs land here).
+        $open_form = null;
+        if (request()->boolean('new')) {
+            $open_form = 'new';
+        } elseif (is_string($edit = request()->query('edit')) && ctype_digit($edit)) {
+            $open_form = (int) $edit;
+        }
+
+        return view('notificationcenter::groups.index', compact('sections', 'business_locations', 'directions', 'open_form'));
+    }
+
+    /** The form is a modal on the Groups page now; keep this URL working. */
+    public function create()
+    {
+        return redirect()->route('notificationcenter.groups.index', ['new' => 1]);
+    }
+
+    /** A group of this business, or a legacy one with no business. Anything else is a 404. */
+    private function findGroup($id): NotificationGroup
+    {
+        $business_id = request()->session()->get('user.business_id');
+
+        return NotificationGroup::where('id', $id)
+            ->where(function ($query) use ($business_id) {
+                $query->where('business_id', $business_id)->orWhereNull('business_id');
+            })
+            ->firstOrFail();
     }
 
     public function store(Request $request)
@@ -79,20 +98,17 @@ class NotificationGroupController extends Controller
             ->with('status', ['success' => true, 'msg' => __('lang_v1.success')]);
     }
 
+    /** The form is a modal on the Groups page now; keep this URL working. */
     public function edit($id)
     {
-        $group = NotificationGroup::findOrFail($id);
-        $business_id = request()->session()->get('user.business_id');
-        $business_locations = BusinessLocation::forDropdown($business_id, true);
+        $group = $this->findGroup($id);
 
-        $directions = GroupDirectionService::options();
-
-        return view('notificationcenter::groups.edit', compact('group', 'business_locations', 'directions'));
+        return redirect()->route('notificationcenter.groups.index', ['edit' => $group->id]);
     }
 
     public function update(Request $request, $id)
     {
-        $group = NotificationGroup::findOrFail($id);
+        $group = $this->findGroup($id);
         $business_id = $request->session()->get('user.business_id');
 
         $data = $request->validate([
@@ -120,7 +136,7 @@ class NotificationGroupController extends Controller
 
     public function destroy($id)
     {
-        NotificationGroup::findOrFail($id)->delete();
+        $this->findGroup($id)->delete();
 
         return redirect()->route('notificationcenter.groups.index')
             ->with('status', ['success' => true, 'msg' => __('lang_v1.deleted_success')]);
@@ -481,7 +497,7 @@ class NotificationGroupController extends Controller
 
     public function test($id, TelegramService $telegram)
     {
-        $group = NotificationGroup::findOrFail($id);
+        $group = $this->findGroup($id);
         $result = $telegram->sendText($group->chat_id, 'Test message from Notification Center');
 
         if ($result['success']) {

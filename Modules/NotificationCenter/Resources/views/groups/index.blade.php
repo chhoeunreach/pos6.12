@@ -22,7 +22,7 @@
                     data-toggle="modal" data-target="#nc_direction_modal">
                 <i class="fa fa-list"></i> Manage Group
             </button>
-            <a href="{{ route('notificationcenter.groups.create') }}" class="tw-dw-btn tw-dw-btn-sm tw-dw-btn-primary">+ New Group</a>
+            <button type="button" class="tw-dw-btn tw-dw-btn-sm tw-dw-btn-primary" id="ng_new_btn">+ New Group</button>
         </div>
     </div>
 
@@ -66,7 +66,8 @@
                         <td class="tw-px-4 tw-py-3">@if($group->send_pdf)<span class="tw-text-green-600">Yes</span>@else<span class="tw-text-red-500">No</span>@endif</td>
                         <td class="tw-px-4 tw-py-3">@if($group->active)<span class="tw-text-green-600">Active</span>@else<span class="tw-text-red-500">Inactive</span>@endif</td>
                         <td class="tw-px-4 tw-py-3 tw-text-right tw-space-x-1">
-                            <a href="{{ route('notificationcenter.groups.edit', $group->id) }}" class="tw-dw-btn tw-dw-btn-xs tw-dw-btn-outline tw-dw-btn-info">Edit</a>
+                            <button type="button" class="tw-dw-btn tw-dw-btn-xs tw-dw-btn-outline tw-dw-btn-info ng-edit-btn"
+                                    data-group="{{ json_encode(['id' => $group->id, 'name' => $group->name, 'chat_id' => $group->chat_id, 'module_type' => $group->module_type, 'direction' => (string) $group->direction, 'location_id' => (string) $group->location_id, 'send_text' => (bool) $group->send_text, 'send_pdf' => (bool) $group->send_pdf, 'active' => (bool) $group->active], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) }}">Edit</button>
                             <form action="{{ route('notificationcenter.groups.test', $group->id) }}" method="POST" class="tw-inline">
                                 @csrf
                                 <button type="submit" class="tw-dw-btn tw-dw-btn-xs tw-dw-btn-outline tw-dw-btn-success">Test</button>
@@ -172,6 +173,9 @@
     </div>
 </div>
 
+{{-- Add / Edit Group Modal --}}
+@include('notificationcenter::groups.form_modal')
+
 {{-- Manage Group Modal --}}
 @include('notificationcenter::directions.modal')
 @endsection
@@ -179,6 +183,54 @@
 @section('javascript')
 <script>
     $(document).ready(function() {
+        // ---- Add / Edit Group modal ----
+        var $ngForm = $('#ng_form');
+        function openGroupForm(group) {
+            var editing = !!(group && group.id);
+            $ngForm.attr('action', editing
+                ? String($ngForm.data('update-url')).replace('__ID__', encodeURIComponent(group.id))
+                : $ngForm.data('store-url'));
+            $('#ng_form_method').val(editing ? 'PUT' : 'POST');
+            $('#ng_form_id').val(editing ? group.id : '');
+            $('#ng_form_title').text(editing ? 'Edit Telegram Group' : 'Add Telegram Group');
+            $('#ng_form_submit').html('<i class="fa fa-save"></i> ' + (editing ? 'Update' : 'Save'));
+            $ngForm.find('.alert-danger').remove();
+            $('#ng_f_name').val(editing ? group.name : '');
+            $('#ng_f_chat').val(editing ? group.chat_id : '');
+            $('#ng_f_module').val(editing ? group.module_type : 'stock_transfer');
+            if ($('#ng_f_module').val() === null) { $('#ng_f_module').prop('selectedIndex', 0); }
+            $('#ng_f_direction').val(editing ? group.direction : '');
+            if ($('#ng_f_direction').val() === null) { $('#ng_f_direction').val(''); }
+            $('#ng_f_location').val(editing ? group.location_id : '');
+            if ($('#ng_f_location').val() === null) { $('#ng_f_location').prop('selectedIndex', 0); }
+            $('#ng_f_text').prop('checked', editing ? !!group.send_text : true);
+            $('#ng_f_pdf').prop('checked', editing ? !!group.send_pdf : true);
+            $('#ng_f_active').prop('checked', editing ? !!group.active : true);
+            $('#ng_form_modal').modal('show');
+        }
+        $('#ng_new_btn').on('click', function() { openGroupForm(null); });
+        $(document).on('click', '.ng-edit-btn', function() { openGroupForm($(this).data('group')); });
+        $ngForm.on('submit', function() { $('#ng_form_submit').prop('disabled', true); });
+        $('#ng_form_modal').on('shown.bs.modal', function() { $('#ng_f_name').trigger('focus'); });
+
+        // Reopen with the old input after a validation error; ?new=1 / ?edit=ID open it from a link.
+        var ngOldId = @json(old('_nc_form') === 'group' ? (is_string(old('_nc_group_id')) && ctype_digit(old('_nc_group_id')) ? old('_nc_group_id') : '') : null);
+        var ngOpen = @json($open_form ?? null);
+        if (ngOldId !== null) {
+            $ngForm.attr('action', ngOldId
+                ? String($ngForm.data('update-url')).replace('__ID__', encodeURIComponent(ngOldId))
+                : $ngForm.data('store-url'));
+            $('#ng_form_method').val(ngOldId ? 'PUT' : 'POST');
+            $('#ng_form_title').text(ngOldId ? 'Edit Telegram Group' : 'Add Telegram Group');
+            $('#ng_form_submit').html('<i class="fa fa-save"></i> ' + (ngOldId ? 'Update' : 'Save'));
+            $('#ng_form_modal').modal('show');
+        } else if (ngOpen === 'new') {
+            openGroupForm(null);
+        } else if (ngOpen) {
+            var $btn = $('.ng-edit-btn').filter(function() { return String($(this).data('group').id) === String(ngOpen); });
+            if ($btn.length) { openGroupForm($btn.first().data('group')); }
+        }
+
         function resetImportPreview() {
             $('#ng_preview_summary').hide().html('');
             $('#ng_preview_table_wrap').hide();

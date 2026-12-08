@@ -62,7 +62,7 @@
     <h2 class="tw-text-lg tw-font-semibold tw-text-gray-800 tw-mt-8 tw-mb-1">📊 Stock Report Schedule / កាលវិភាគរបាយការណ៍ស្តុក</h2>
     <p class="tw-text-xs tw-text-gray-500 tw-mb-4">
         ផ្ញើរបាយការណ៍ ទិញចូល / លក់ចេញ / ផ្ទេរ / កែតម្រូវ / ស្តុកនៅសល់ តាមសាខា ទៅ Telegram។
-        បង្កើត Group នៅ <a class="tw-text-blue-600" href="{{ route('notificationcenter.groups.create') }}">Groups</a> ដោយជ្រើស Module
+        បង្កើត Group នៅ <a class="tw-text-blue-600" href="{{ route('notificationcenter.groups.index', ['new' => 1]) }}">Groups</a> ដោយជ្រើស Module
         <b>Stock Report – Daily</b> ឬ <b>Stock Report – Weekly</b>។
         Location ទទេ = របាយការណ៍គ្រប់សាខា (សម្រាប់មេ), ជ្រើសសាខា = តែសាខានោះ។
     </p>
