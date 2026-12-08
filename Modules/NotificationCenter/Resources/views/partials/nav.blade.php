@@ -15,6 +15,11 @@
                 <i class="fa fa-random"></i> Rules
             </a>
         </li>
+        <li role="presentation" class="{{ request()->routeIs('notificationcenter.shadow.*') ? 'active' : '' }}">
+            <a href="{{ route('notificationcenter.shadow.index') }}">
+                <i class="fa fa-balance-scale"></i> Compare
+            </a>
+        </li>
         <li role="presentation" class="{{ request()->routeIs('notificationcenter.templates.*') ? 'active' : '' }}">
             <a href="{{ route('notificationcenter.templates.index') }}">
                 <i class="fa fa-file-text-o"></i> Templates

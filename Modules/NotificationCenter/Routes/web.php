@@ -75,6 +75,16 @@ Route::middleware(['auth', 'language', 'AdminSidebarMenu'])->prefix('notificatio
     Route::post('rules/{id}/duplicate', 'RuleController@duplicate')
         ->whereNumber('id')->name('notificationcenter.rules.duplicate');
 
+    // Shadow compare: legacy Groups vs Rules for every real send (phase 3; rules still do not send)
+    Route::get('shadow', 'ShadowController@index')
+        ->name('notificationcenter.shadow.index');
+    Route::get('shadow/list', 'ShadowController@list')
+        ->name('notificationcenter.shadow.list');
+    Route::post('shadow/toggle', 'ShadowController@toggle')
+        ->name('notificationcenter.shadow.toggle');
+    Route::post('shadow/clear', 'ShadowController@clear')
+        ->name('notificationcenter.shadow.clear');
+
     // "Group" options (stored in notification_groups.direction)
     Route::get('directions', 'GroupDirectionController@index')
         ->name('notificationcenter.directions.index');

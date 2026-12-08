@@ -138,7 +138,7 @@ class NotificationSettingController extends Controller
 
     protected function canManageToken(): bool
     {
-        return (bool) optional(auth()->user())->can('superadmin');
+        return \Modules\NotificationCenter\Services\PlatformAdmin::check();
     }
 
     protected function authorizeSettings(): void

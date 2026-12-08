@@ -33,6 +33,17 @@ class NotificationService
         $data = $this->resolveEntities($moduleType, $data);
 
         $recipients = $this->resolveRecipients($moduleType, $data, $options);
+
+        // Phase 3: record where the rules would send this (nothing is sent; never throws).
+        try {
+            app(ShadowCompareService::class)->compareEvent($moduleType, $data, $recipients, $options);
+        } catch (\Throwable $e) {
+            try {
+                Log::warning('NotificationCenter shadow compare skipped: '.$e->getMessage());
+            } catch (\Throwable $ignored) {
+            }
+        }
+
         if (empty($recipients)) {
             return ['success' => false, 'msg' => 'No recipients resolved'];
         }
@@ -187,25 +198,29 @@ class NotificationService
         $groups = collect();
 
         if ($moduleType === 'stock_transfer' && (! empty($data['from_location']) || ! empty($data['to_location']))) {
+            // Only this business's groups (the name fallback below used to match other businesses).
+            $businessId = $data['business_id'] ?? $options['business_id'] ?? null;
+            $base = function (string $direction) use ($moduleType, $businessId) {
+                $q = NotificationGroup::active()->forModule($moduleType)->forDirection($direction);
+
+                return $businessId ? $q->forBusiness($businessId) : $q;
+            };
+
             $fromGroups = collect();
             $toGroups = collect();
 
             if (! empty($data['from_location_id'])) {
-                $fromGroups = NotificationGroup::active()->forModule($moduleType)->forDirection('from')
-                    ->forLocation($data['from_location_id'])->get();
+                $fromGroups = $base('from')->forLocation($data['from_location_id'])->get();
             }
             if ($fromGroups->isEmpty() && ! empty($data['from_location'])) {
-                $fromGroups = NotificationGroup::active()->forModule($moduleType)->forDirection('from')
-                    ->forLocationName($data['from_location'])->get();
+                $fromGroups = $base('from')->forLocationName($data['from_location'])->get();
             }
 
             if (! empty($data['to_location_id'])) {
-                $toGroups = NotificationGroup::active()->forModule($moduleType)->forDirection('to')
-                    ->forLocation($data['to_location_id'])->get();
+                $toGroups = $base('to')->forLocation($data['to_location_id'])->get();
             }
             if ($toGroups->isEmpty() && ! empty($data['to_location'])) {
-                $toGroups = NotificationGroup::active()->forModule($moduleType)->forDirection('to')
-                    ->forLocationName($data['to_location'])->get();
+                $toGroups = $base('to')->forLocationName($data['to_location'])->get();
             }
 
             $groups = $fromGroups->concat($toGroups);

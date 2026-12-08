@@ -206,6 +206,20 @@ class StockReportService
             ]]);
         } else {
             $groups = NotificationGroup::active()->forModule($moduleType)->get();
+
+            // Phase 3: record where the rules would send this report (nothing is sent; never throws).
+            if (empty($options['dry_run'])) {
+                try {
+                    app(ShadowCompareService::class)->compareStockReport(
+                        $moduleType, $groups, $period.' '.$start->toDateString().' – '.$end->toDateString(), $options['business_id'] ?? null
+                    );
+                } catch (\Throwable $e) {
+                    try {
+                        Log::warning('StockReport shadow compare skipped: '.$e->getMessage());
+                    } catch (\Throwable $ignored) {
+                    }
+                }
+            }
         }
 
         $result = ['period' => $period, 'start' => $start->toDateString(), 'end' => $end->toDateString(),
