@@ -20,6 +20,9 @@ use Modules\NotificationCenter\Entities\NotificationSetting;
  */
 class StockReportService
 {
+    /** Reasons the current group's messages failed (filled by log(), read by send()). */
+    protected array $deliveryErrors = [];
+
     public const MODULE_DAILY = 'stock_report_daily';
 
     public const MODULE_WEEKLY = 'stock_report_weekly';
@@ -364,8 +367,13 @@ class StockReportService
                     continue;
                 }
 
+                $this->deliveryErrors = [];
                 $ok = $this->deliver($group, $moduleType, $report, $locationId, $message, $pdfPath);
                 $ok ? $result['sent']++ : $result['failed']++;
+                // Say why it failed (the same text is in Logs), not only how many failed.
+                foreach (array_unique($this->deliveryErrors) as $why) {
+                    $result['errors'][] = ($group->name ?? ('#'.($group->id ?? '?'))).': '.$why;
+                }
             } catch (\Throwable $e) {
                 $result['failed']++;
                 $result['errors'][] = $e->getMessage();
@@ -464,6 +472,9 @@ class StockReportService
 
     protected function log(object $group, string $moduleType, string $refNo, string $message, ?string $pdfPath, array $res): void
     {
+        if (empty($res['success'])) {
+            $this->deliveryErrors[] = trim((string) ($res['error'] ?? '')) ?: 'Telegram did not accept the message';
+        }
         try {
             NotificationLog::create([
                 'module_type' => $moduleType,
