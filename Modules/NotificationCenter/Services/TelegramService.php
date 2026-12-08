@@ -39,7 +39,7 @@ class TelegramService
     {
         $chatId = trim($chatId);
         if ($chatId === '' || $this->botToken === '') {
-            return $this->failure('Telegram not configured or empty chat_id');
+            return $this->failure('Telegram not configured (or the chosen bot is inactive/deleted) or empty chat_id');
         }
 
         try {
@@ -148,6 +148,46 @@ class TelegramService
             return ['success' => true, 'chat' => $this->client()->getChat($chatId), 'error' => null];
         } catch (\Exception $e) {
             return ['success' => false, 'chat' => [], 'error' => $this->scrub($e->getMessage())];
+        }
+    }
+
+    /**
+     * Phase 5c: the same service, sending with a business's own bot. null = the main bot.
+     * A bot that is missing, inactive or of another business fails closed (no fallback to another bot).
+     */
+    public function forBot(?int $botId, ?int $businessId): self
+    {
+        if (! $botId) {
+            return $this;
+        }
+        $bot = \Modules\NotificationCenter\Entities\NotificationBot::query()
+            ->whereKey($botId)->where('business_id', (int) $businessId)->active()->first();
+
+        $clone = clone $this;
+        $clone->client = null;
+        $clone->botToken = $bot ? (string) $bot->token : '';
+
+        return $clone;
+    }
+
+    /** Check a token with Telegram getMe. Returns ['success', 'bot' => [id, username, ...], 'error']. */
+    public function getMe(string $token): array
+    {
+        $token = trim($token);
+        if (! preg_match('/^\d{5,15}:[A-Za-z0-9_-]{20,}$/', $token)) {
+            return ['success' => false, 'bot' => [], 'error' => 'This does not look like a bot token (123456789:ABC...).'];
+        }
+        try {
+            $res = \Illuminate\Support\Facades\Http::timeout(15)->get("https://api.telegram.org/bot{$token}/getMe")->json();
+            if (! empty($res['ok'])) {
+                return ['success' => true, 'bot' => (array) $res['result'], 'error' => null];
+            }
+
+            return ['success' => false, 'bot' => [], 'error' => (string) ($res['description'] ?? 'Telegram rejected the token')];
+        } catch (\Throwable $e) {
+            $msg = str_replace($token, '***', $e->getMessage());
+
+            return ['success' => false, 'bot' => [], 'error' => $this->scrub($msg)];
         }
     }
 

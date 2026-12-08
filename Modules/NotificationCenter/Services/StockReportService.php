@@ -426,10 +426,11 @@ class StockReportService
         $refNo = $this->referenceNo($report, $locationId);
         $allOk = true;
         $thread = ! empty($group->message_thread_id) ? (int) $group->message_thread_id : null;
+        $telegram = $this->telegram->forBot(! empty($group->bot_id) ? (int) $group->bot_id : null, (int) ($group->business_id ?? 0));
 
         if ($group->send_text) {
             foreach ($this->splitMessage($message) as $chunk) {
-                $res = $this->telegram->sendText($group->chat_id, $chunk, $thread);
+                $res = $telegram->sendText($group->chat_id, $chunk, $thread);
                 $this->log($group, $moduleType, $refNo, $chunk, null, $res);
                 $allOk = $allOk && ! empty($res['success']);
             }
@@ -446,13 +447,13 @@ class StockReportService
             $caption = $group->send_text
                 ? '📎 '.e($refNo)
                 : Str::limit(strip_tags($message), self::CAPTION_LIMIT, '…');
-            $res = $this->telegram->sendDocument($group->chat_id, $pdfPath, $caption, $this->safeFilename($refNo).'.pdf', $thread);
+            $res = $telegram->sendDocument($group->chat_id, $pdfPath, $caption, $this->safeFilename($refNo).'.pdf', $thread);
             $this->log($group, $moduleType, $refNo, $caption, $pdfPath, $res);
             $allOk = $allOk && ! empty($res['success']);
         } elseif (! $group->send_text) {
             // PDF requested but could not be produced: fall back to text so nothing is lost.
             foreach ($this->splitMessage($message) as $chunk) {
-                $res = $this->telegram->sendText($group->chat_id, $chunk, $thread);
+                $res = $telegram->sendText($group->chat_id, $chunk, $thread);
                 $this->log($group, $moduleType, $refNo, $chunk, null, $res);
                 $allOk = $allOk && ! empty($res['success']);
             }
@@ -471,6 +472,7 @@ class StockReportService
                 'reference_no' => $refNo,
                 'group_id' => $group->id,
                 'destination_id' => $group->destination_id ?? null,
+                'bot_id' => ! empty($group->bot_id) ? (int) $group->bot_id : null,
                 'message_thread_id' => ! empty($group->message_thread_id) ? (int) $group->message_thread_id : null,
                 'business_id' => $group->business_id ?? null,
                 'message' => $message,

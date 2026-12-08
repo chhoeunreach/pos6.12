@@ -27,8 +27,11 @@ class DestinationController extends Controller
         $business_locations = BusinessLocation::forDropdown($businessId, false);
         $types = NotificationDestination::TYPES;
         $canManage = $this->canManage();
+        $bots = \Modules\NotificationCenter\Entities\NotificationBot::forBusiness($businessId)->orderBy('name')
+            ->get(['id', 'name', 'username', 'is_active'])
+            ->map(fn ($b) => ['id' => $b->id, 'name' => $b->name, 'username' => $b->username, 'is_active' => $b->is_active])->values();
 
-        return view('notificationcenter::destinations.index', compact('business_locations', 'types', 'canManage'));
+        return view('notificationcenter::destinations.index', compact('business_locations', 'types', 'canManage', 'bots'));
     }
 
     public function list(Request $request)
@@ -61,7 +64,7 @@ class DestinationController extends Controller
         $destination = $this->find($id, $businessId);
         $data = $this->validated($request, $businessId, $destination->id);
 
-        $chatChanged = $destination->chat_id !== $data['chat_id'];
+        $chatChanged = $destination->chat_id !== $data['chat_id'] || (int) $destination->bot_id !== (int) $data['bot_id'];
         $destination->fill($data);
         if ($chatChanged) {
             // Old verification no longer applies.
@@ -139,13 +142,24 @@ class DestinationController extends Controller
             'location_id' => ['nullable', 'integer', Rule::exists('business_locations', 'id')->where('business_id', $businessId)],
             'note' => 'nullable|string|max:1000',
             'is_active' => 'nullable|boolean',
+            // only an active bot of this business; empty = main bot
+            'bot_id' => ['nullable', 'integer', Rule::exists('nc_bots', 'id')->where('business_id', $businessId)],
         ], [
+            'bot_id.exists' => 'Choose a bot of this business.',
             'chat_id.regex' => 'Chat ID must be a number like -1001234567890, or @channelusername.',
             'message_thread_id.unique' => 'This chat (and topic) is already a destination.',
         ]);
 
         $data['is_active'] = $request->boolean('is_active', true);
         $data['message_thread_id'] = (int) ($data['message_thread_id'] ?? 0);
+        $data['bot_id'] = ! empty($data['bot_id']) ? (int) $data['bot_id'] : null;
+        // A newly chosen bot must be active; keeping the bot it already has is allowed (it then fails
+        // closed until the bot is switched on again — never silently the main bot).
+        $current = $ignoreId ? NotificationDestination::whereKey($ignoreId)->value('bot_id') : null;
+        if ($data['bot_id'] && (int) $data['bot_id'] !== (int) $current
+            && ! \Modules\NotificationCenter\Entities\NotificationBot::whereKey($data['bot_id'])->active()->exists()) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['bot_id' => 'This bot is inactive. Switch it on first or choose another bot.']);
+        }
 
         return $data;
     }

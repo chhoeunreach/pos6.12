@@ -35,6 +35,8 @@ class NotificationLogController extends Controller
             $recipient = [
                 'group_id' => null,
                 'destination_id' => $d->id,
+                // the bot it was sent with; if that bot is gone/inactive the retry fails closed
+                'bot_id' => $log->bot_id ?: null,
                 'business_id' => $businessId,
                 'chat_id' => $d->chat_id,
                 // exactly the topic the message went to (none stays none)

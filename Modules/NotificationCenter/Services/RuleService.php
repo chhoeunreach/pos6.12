@@ -55,6 +55,7 @@ class RuleService
                         'send_pdf' => false,
                         'rule_ids' => [],
                         'template_id' => null,
+                        'bot_id' => $d->bot_id ?: null,
                     ];
                 }
                 // Same chat from several rules: the first rule (lowest id) with a template decides.
@@ -112,7 +113,7 @@ class RuleService
                     $key = mb_strtolower(trim((string) $d->chat_id)).'#'.(int) $d->threadId().'@'.($loc ?: 'all');
                     if (! isset($targets[$key])) {
                         $targets[$key] = (object) [
-                            'id' => null, 'rule_ids' => [], 'destination_id' => $d->id, 'business_id' => $businessId,
+                            'id' => null, 'rule_ids' => [], 'destination_id' => $d->id, 'business_id' => $businessId, 'bot_id' => $d->bot_id ?: null,
                             'chat_id' => $d->chat_id, 'message_thread_id' => $d->threadId(), 'location_id' => $loc,
                             'send_text' => false, 'send_pdf' => false,
                         ];

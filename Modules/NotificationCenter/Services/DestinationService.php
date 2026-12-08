@@ -59,6 +59,7 @@ class DestinationService
             'verified_at' => optional($d->verified_at)->format('Y-m-d H:i'),
             'last_error' => $d->last_error,
             'telegram_url' => $d->telegram_url,
+            'bot_id' => $d->bot_id ?: null,
             'legacy_groups' => (int) ($legacy[$d->chat_id] ?? 0),
         ];
     }
@@ -68,7 +69,7 @@ class DestinationService
      */
     public function verify(NotificationDestination $d): array
     {
-        $res = $this->telegram->getChat($d->chat_id);
+        $res = $this->telegram->forBot($d->bot_id ?: null, (int) $d->business_id)->getChat($d->chat_id);
 
         if ($res['success']) {
             $chat = $res['chat'];
@@ -98,7 +99,7 @@ class DestinationService
             .($userName ? "\n👤 ".e($userName) : '')
             ."\n🕒 ".Carbon::now()->format('d/m/Y H:i');
 
-        $res = $this->telegram->sendText($d->chat_id, $text, $d->threadId());
+        $res = $this->telegram->forBot($d->bot_id ?: null, (int) $d->business_id)->sendText($d->chat_id, $text, $d->threadId());
 
         $d->update(['last_error' => $res['success'] ? null : $res['error']]);
 

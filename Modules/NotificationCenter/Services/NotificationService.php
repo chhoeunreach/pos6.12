@@ -176,6 +176,10 @@ class NotificationService
         $sendPdf = $recipient['send_pdf'] ?? true;
         $groupId = $recipient['group_id'] ?? null;
         $threadId = ! empty($recipient['message_thread_id']) ? (int) $recipient['message_thread_id'] : null;
+        $telegram = $this->telegram->forBot(
+            ! empty($recipient['bot_id']) ? (int) $recipient['bot_id'] : null,
+            isset($recipient['business_id']) ? (int) $recipient['business_id'] : (isset($data['business_id']) ? (int) $data['business_id'] : null)
+        );
 
         $refType = $data['reference_type'] ?? $moduleType;
         $refId = $data['reference_id'] ?? null;
@@ -188,6 +192,7 @@ class NotificationService
             'reference_no' => $refNo,
             'group_id' => $groupId,
             'destination_id' => $recipient['destination_id'] ?? null,
+            'bot_id' => ! empty($recipient['bot_id']) ? (int) $recipient['bot_id'] : null,
             'message_thread_id' => $threadId,
             'business_id' => $recipient['business_id'] ?? $data['business_id'] ?? null,
             'message' => $message,
@@ -202,9 +207,9 @@ class NotificationService
 
             if ($usePdf) {
                 $caption = $sendText ? $message : null;
-                $result = $this->telegram->sendDocument($chatId, $pdfPath, $caption, $this->pdfFilename($data, $pdfPath), $threadId);
+                $result = $telegram->sendDocument($chatId, $pdfPath, $caption, $this->pdfFilename($data, $pdfPath), $threadId);
             } elseif ($sendText) {
-                $result = $this->telegram->sendText($chatId, $message, $threadId);
+                $result = $telegram->sendText($chatId, $message, $threadId);
             } else {
                 $result = ['success' => false, 'status' => 'skipped', 'error' => 'No text or PDF configured for group'];
             }

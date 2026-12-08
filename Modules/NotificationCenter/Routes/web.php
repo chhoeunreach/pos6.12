@@ -85,6 +85,20 @@ Route::middleware(['auth', 'language', 'AdminSidebarMenu'])->prefix('notificatio
     Route::post('shadow/clear', 'ShadowController@clear')
         ->name('notificationcenter.shadow.clear');
 
+    // Business's own Telegram bots (phase 5c); tokens are never sent back to the browser
+    Route::get('bots', 'BotController@index')
+        ->name('notificationcenter.bots.index');
+    Route::get('bots/list', 'BotController@list')
+        ->name('notificationcenter.bots.list');
+    Route::post('bots', 'BotController@store')
+        ->name('notificationcenter.bots.store');
+    Route::put('bots/{id}', 'BotController@update')
+        ->whereNumber('id')->name('notificationcenter.bots.update');
+    Route::delete('bots/{id}', 'BotController@destroy')
+        ->whereNumber('id')->name('notificationcenter.bots.destroy');
+    Route::post('bots/{id}/check', 'BotController@check')
+        ->whereNumber('id')->name('notificationcenter.bots.check');
+
     // Who sends each event for this business: old Groups or Rules (phase 4; back = rollback)
     Route::get('routing', 'RoutingController@index')
         ->name('notificationcenter.routing.index');

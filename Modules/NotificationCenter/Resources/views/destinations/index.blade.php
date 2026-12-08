@@ -112,6 +112,18 @@
                     <div class="help-block text-danger nc-dest-error" data-error-for="chat_id" style="display:none;"></div>
                 </div>
 
+                <div class="form-group" id="nc_dest_group_bot_id">
+                    <label for="nc_dest_bot_id">Bot</label>
+                    <select class="form-control" id="nc_dest_bot_id">
+                        <option value="">Main bot (Settings)</option>
+                        @foreach($bots as $bot)
+                            <option value="{{ $bot['id'] }}">{{ $bot['name'] }}{{ $bot['username'] ? ' (@'.$bot['username'].')' : '' }}{{ $bot['is_active'] ? '' : ' — inactive' }}</option>
+                        @endforeach
+                    </select>
+                    <p class="help-block">The bot must be a member of this chat. <a href="{{ route('notificationcenter.bots.index') }}" target="_blank">Manage bots</a></p>
+                    <div class="help-block text-danger nc-dest-error" data-error-for="bot_id" style="display:none;"></div>
+                </div>
+
                 <div class="row">
                     <div class="col-sm-6">
                         <div class="form-group" id="nc_dest_group_message_thread_id">
@@ -435,6 +447,7 @@ $(document).ready(function () {
         $('#nc_dest_name').val('');
         $('#nc_dest_chat_id').val('');
         $('#nc_dest_message_thread_id').val('');
+        $('#nc_dest_bot_id').val('');
         $('#nc_dest_type').val('');
         $('#nc_dest_location_id').val('');
         $('#nc_dest_note').val('');
@@ -459,6 +472,7 @@ $(document).ready(function () {
         $('#nc_dest_name').val(d.name || '');
         $('#nc_dest_chat_id').val(d.chat_id || '');
         $('#nc_dest_message_thread_id').val(d.message_thread_id && parseInt(d.message_thread_id, 10) > 0 ? d.message_thread_id : '');
+        $('#nc_dest_bot_id').val(d.bot_id ? String(d.bot_id) : '');
         $('#nc_dest_type').val(d.type || '');
         $('#nc_dest_location_id').val(d.location_id ? String(d.location_id) : '');
         $('#nc_dest_note').val(d.note || '');
@@ -482,6 +496,7 @@ $(document).ready(function () {
             name: $('#nc_dest_name').val(),
             chat_id: $('#nc_dest_chat_id').val(),
             message_thread_id: $('#nc_dest_message_thread_id').val() === '' ? 0 : $('#nc_dest_message_thread_id').val(),
+            bot_id: $('#nc_dest_bot_id').val() || '',
             type: $('#nc_dest_type').val(),
             location_id: $('#nc_dest_location_id').val(),
             note: $('#nc_dest_note').val(),

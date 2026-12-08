@@ -132,6 +132,7 @@ class RoutingService
             'send_text' => (bool) $d['send_text'],
             'send_pdf' => (bool) $d['send_pdf'],
             'template_id' => $d['template_id'] ?? null,
+            'bot_id' => $d['bot_id'] ?? null,
         ], $this->rules->match($eventKey, $businessId, $payload)['destinations']);
     }
 }
