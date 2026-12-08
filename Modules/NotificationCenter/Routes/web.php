@@ -55,6 +55,26 @@ Route::middleware(['auth', 'language', 'AdminSidebarMenu'])->prefix('notificatio
     Route::post('destinations/{id}/verify', 'DestinationController@verify')
         ->whereNumber('id')->name('notificationcenter.destinations.verify');
 
+    // Rules: event + conditions + format → destinations (phase 2; not sending yet)
+    Route::get('rules', 'RuleController@index')
+        ->name('notificationcenter.rules.index');
+    Route::get('rules/list', 'RuleController@list')
+        ->name('notificationcenter.rules.list');
+    Route::post('rules/preview', 'RuleController@preview')
+        ->name('notificationcenter.rules.preview');
+    Route::post('rules/import', 'RuleController@import')
+        ->name('notificationcenter.rules.import');
+    Route::post('rules', 'RuleController@store')
+        ->name('notificationcenter.rules.store');
+    Route::put('rules/{id}', 'RuleController@update')
+        ->whereNumber('id')->name('notificationcenter.rules.update');
+    Route::delete('rules/{id}', 'RuleController@destroy')
+        ->whereNumber('id')->name('notificationcenter.rules.destroy');
+    Route::post('rules/{id}/toggle', 'RuleController@toggle')
+        ->whereNumber('id')->name('notificationcenter.rules.toggle');
+    Route::post('rules/{id}/duplicate', 'RuleController@duplicate')
+        ->whereNumber('id')->name('notificationcenter.rules.duplicate');
+
     // "Group" options (stored in notification_groups.direction)
     Route::get('directions', 'GroupDirectionController@index')
         ->name('notificationcenter.directions.index');

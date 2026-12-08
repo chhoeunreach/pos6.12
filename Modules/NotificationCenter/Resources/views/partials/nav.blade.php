@@ -10,6 +10,11 @@
                 <i class="fa fa-crosshairs"></i> Destinations
             </a>
         </li>
+        <li role="presentation" class="{{ request()->routeIs('notificationcenter.rules.*') ? 'active' : '' }}">
+            <a href="{{ route('notificationcenter.rules.index') }}">
+                <i class="fa fa-random"></i> Rules
+            </a>
+        </li>
         <li role="presentation" class="{{ request()->routeIs('notificationcenter.templates.*') ? 'active' : '' }}">
             <a href="{{ route('notificationcenter.templates.index') }}">
                 <i class="fa fa-file-text-o"></i> Templates

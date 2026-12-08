@@ -28,11 +28,12 @@ class DestinationService
             ->pluck('c', 'chat_id');
 
         $locations = $this->locationNames($businessId);
+        $ruleCounts = $this->ruleCounts($businessId);
 
         return NotificationDestination::forBusiness($businessId)
             ->orderBy('name')
             ->get()
-            ->map(fn (NotificationDestination $d) => $this->present($d, $legacy, $locations, $businessId))
+            ->map(fn (NotificationDestination $d) => $this->present($d, $legacy, $locations, $businessId) + ['rules' => (int) ($ruleCounts[$d->id] ?? 0)])
             ->all();
     }
 
@@ -179,6 +180,21 @@ class DestinationService
     protected function legacyGroups(int $businessId)
     {
         return NotificationGroup::query()->where('business_id', $businessId);
+    }
+
+    /** destination_id => number of rules using it (0 when the rules table does not exist yet). */
+    protected function ruleCounts(int $businessId)
+    {
+        if (! \Illuminate\Support\Facades\Schema::hasTable('nc_rule_destinations')) {
+            return collect();
+        }
+
+        return DB::table('nc_rule_destinations as rd')
+            ->join('nc_rules as r', 'r.id', '=', 'rd.rule_id')
+            ->where('r.business_id', $businessId)
+            ->groupBy('rd.destination_id')
+            ->selectRaw('rd.destination_id, COUNT(*) as c')
+            ->pluck('c', 'rd.destination_id');
     }
 
     protected function locationNames(int $businessId)
