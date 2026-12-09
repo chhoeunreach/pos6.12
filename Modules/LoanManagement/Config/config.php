@@ -9,7 +9,7 @@ return [
     // Menu items marked 'optional' in Config/navigation.php are hidden unless this is true.
     // Nightly: close loans whose repayments cover every installment.
     'automation' => [
-        'auto_close_paid' => (bool) env('LOAN_AUTO_CLOSE_PAID', true),
+        'auto_close_paid' => (bool) env('LOAN_AUTO_CLOSE_PAID', false), // off until the dry run is approved
     ],
     // Customer grades A/B/C/D/N: a payment more than grace_days late counts as late; judged over the last N months.
     'grades' => [

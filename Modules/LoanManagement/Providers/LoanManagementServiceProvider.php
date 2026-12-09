@@ -57,7 +57,7 @@ class LoanManagementServiceProvider extends ServiceProvider
                         ->dailyAt('00:30')
                         ->withoutOverlapping();
                     // Close fully repaid loans, then grade customers, before the morning reports.
-                    if (config('loanmanagement.automation.auto_close_paid', true)) {
+                    if (config('loanmanagement.automation.auto_close_paid', false)) {
                         $schedule->command('loan-management:auto-close-paid')
                             ->dailyAt('01:00')
                             ->withoutOverlapping();
