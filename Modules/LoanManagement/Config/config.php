@@ -6,6 +6,10 @@ return [
     'module_version' => '1.0.0',
     'db_connection' => 'mysql_loan',
     'loan_database_name' => env('DB_LOAN_DATABASE', 'loan'),
+    // Menu items marked 'optional' in Config/navigation.php are hidden unless this is true.
+    'menu' => [
+        'show_unused' => (bool) env('LOAN_MENU_SHOW_UNUSED', false),
+    ],
     'customer_api_guard' => 'customer_loan_api',
     'customer_web_guard' => 'customer_loan',
     'customer_api_provider' => 'loan_customers',

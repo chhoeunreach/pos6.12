@@ -83,7 +83,12 @@ class LoanMenuHelper
 
     private static function visibleNavigationItems(array $items): array
     {
-        return array_values(array_filter(array_map(function ($item) {
+        $showUnused = (bool) config('loanmanagement.menu.show_unused', false);
+
+        return array_values(array_filter(array_map(function ($item) use ($showUnused) {
+            if (! empty($item['optional']) && ! $showUnused) {
+                return null;
+            }
             if (! self::loanUserCan($item['can'])) {
                 return null;
             }

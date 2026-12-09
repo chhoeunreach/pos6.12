@@ -562,7 +562,8 @@ class LoanPortfolioReportService
                 }
             }
             $outstanding = max(0.0, round($all - $repaid, 2));
-            if ($outstanding <= self::EPS && in_array($status, self::CLOSED_STATUSES, true)) {
+            // Fully repaid: not in the open portfolio, even if the status was never closed.
+            if ($outstanding <= self::EPS && $all > self::EPS) {
                 continue;
             }
             $arrears = max(0.0, round($dueSoFar - $repaid, 2));
