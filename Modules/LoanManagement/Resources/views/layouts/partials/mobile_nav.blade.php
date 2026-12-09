@@ -24,8 +24,8 @@
     </a>
 
     @if($canViewChats)
-        <a href="{{ route('loan-management.chat.index') }}" class="{{ str_starts_with($currentRoute, 'loan-management.chat') || str_starts_with($currentRoute, 'loan-management.live-chat') ? 'active' : '' }}">
-            <i class="fa fa-telegram"></i>
+        <a href="{{ route('loan-management.live-chat') }}" class="{{ str_starts_with($currentRoute, 'loan-management.chat') || str_starts_with($currentRoute, 'loan-management.live-chat') ? 'active' : '' }}">
+            <i class="fa fa-comments"></i>
             <span>Chats</span>
             @if($unreadChatCount > 0)
                 <em class="lm-mobile-nav-badge">{{ $unreadChatCount > 99 ? '99+' : $unreadChatCount }}</em>

@@ -21,7 +21,9 @@
         <div><h1><i class="fa fa-comments" aria-hidden="true"></i> Chats</h1><p>Conversations with customers in the customer app.</p></div>
         <div class="lc-toolbar-actions">
             <nav class="lc-channels" aria-label="Chat channels">
+                @if(config('loanmanagement.menu.show_unused', false))
                 <a href="{{ route('loan-management.chat.index') }}"><i class="fa fa-telegram" aria-hidden="true"></i> Telegram</a>
+                @endif
                 <a href="{{ route('loan-management.live-chat') }}" aria-current="page">Live Chat</a>
             </nav>
             <span class="lc-connection" id="lcConnection" role="status" aria-live="polite" data-state="connecting">Connecting…</span>
