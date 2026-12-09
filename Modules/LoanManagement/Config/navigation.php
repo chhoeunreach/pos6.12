@@ -53,6 +53,7 @@ return [
         ]],
         ['key' => 'reports', 'label' => 'Reports', 'km' => 'របាយការណ៍', 'items' => [
             ['label' => 'Installment Summary', 'km' => 'សង្ខេបកម្ចី', 'icon' => 'fa fa-bar-chart', 'route' => 'loan-management.reports.index', 'active_routes' => ['loan-management.reports.index'], 'can' => 'loan_management.reports.view|loan_management.view'],
+            ['label' => 'Customer Report by Branch', 'km' => 'របាយការណ៍ភ្ញៀវតាមសាខា', 'icon' => 'fa fa-users', 'route' => 'loan-management.reports.customers', 'active_routes' => ['loan-management.reports.customers*'], 'can' => $reports],
             ['label' => 'Daily Summary', 'km' => 'សង្ខេបប្រចាំថ្ងៃ', 'icon' => 'fa fa-calendar', 'route' => 'loan-management.reports.daily-loan-summary', 'can' => $reports],
             ['label' => 'Monthly Summary', 'km' => 'សង្ខេបប្រចាំខែ', 'icon' => 'fa fa-calendar', 'route' => 'loan-management.reports.monthly-loan-summary', 'can' => $reports],
             ['label' => 'Yearly Summary', 'km' => 'សង្ខេបប្រចាំឆ្នាំ', 'icon' => 'fa fa-calendar', 'route' => 'loan-management.reports.yearly-loan-summary', 'can' => $reports],

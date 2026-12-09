@@ -1,0 +1,508 @@
+@extends('loanmanagement::layouts.app')
+@section('title', $isKhmer ? 'របាយការណ៍ភ្ញៀវតាមសាខា' : 'Customer Report by Branch')
+@section('hide_breadcrumb', '1')
+
+@php
+    $text = fn ($en, $km) => $isKhmer ? $km : $en;
+    $money = fn ($v) => number_format((float) $v, 2);
+    $num = fn ($v) => number_format((int) $v);
+    $t = $report['total'];
+    $periods = [
+        'daily' => $text('Daily', 'ប្រចាំថ្ងៃ'),
+        'weekly' => $text('Weekly', 'ប្រចាំសប្តាហ៍'),
+        'monthly' => $text('Monthly', 'ប្រចាំខែ'),
+        'yearly' => $text('Yearly', 'ប្រចាំឆ្នាំ'),
+        'custom' => $text('Custom', 'កំណត់ខ្លួនឯង'),
+    ];
+    $lists = [
+        'new' => $text('New loan customers', 'ភ្ញៀវរំលស់ថ្មី'),
+        'repaid' => $text('Repaying customers', 'ភ្ញៀវសងប្រាក់'),
+        'active' => $text('Active', 'ភ្ញៀវកំពុងដំណើរការ'),
+        'closed' => $text('Fully paid / paid off', 'ភ្ញៀវសងគ្រប់ / បង់ផ្តាច់'),
+        'late' => $text('Late', 'ភ្ញៀវយឺតយ៉ាវ'),
+        'bad' => $text('Bad / evading', 'ភ្ញៀវគេចវេស / ខូច'),
+    ];
+    $listCounts = [
+        'new' => $t['new_count'], 'repaid' => $t['repay_customers'], 'active' => $t['active_count'],
+        'closed' => $t['closed_count'], 'late' => $t['late1_count'] + $t['late_count'], 'bad' => $t['bad_count'],
+    ];
+    $lateDays = (int) config('loanmanagement.reports.late_days', 30);
+    $badDays = (int) config('loanmanagement.reports.bad_days', 90);
+    $query = array_filter([
+        'period' => $filters['period'],
+        'date' => $filters['period'] === 'custom' ? null : $filters['date'],
+        'from' => $filters['period'] === 'custom' ? $filters['from'] : null,
+        'to' => $filters['period'] === 'custom' ? $filters['to'] : null,
+        'branch' => $filters['branch'],
+    ], fn ($v) => $v !== null && $v !== '');
+    $pct = fn ($v) => $v === null ? '–' : $v.'%';
+    // Branches with nothing in the period and no open or closed loans only add empty lines.
+    $activity = ['new_count', 'repay_count', 'down_count', 'due_count', 'active_count', 'closed_count', 'bad_count'];
+    $branchRows = array_values(array_filter($report['rows'], fn ($r) => $branch !== null || array_sum(array_map(fn ($k) => (float) ($r[$k] ?? 0), $activity)) > 0));
+    $hiddenBranches = count($report['rows']) - count($branchRows);
+    $dateInput = ['daily' => 'date', 'weekly' => 'date', 'monthly' => 'month', 'yearly' => 'number'][$filters['period']] ?? 'date';
+    $dateValue = match ($filters['period']) {
+        'monthly' => substr($filters['date'], 0, 7),
+        'yearly' => substr($filters['date'], 0, 4),
+        default => $filters['date'],
+    };
+    $i18n = [
+        'loading' => $text('Loading...', 'កំពុងផ្ទុក...'),
+        'empty' => $text('No customers.', 'មិនមានភ្ញៀវ។'),
+        'error' => $text('Could not load the list. Please try again.', 'មិនអាចផ្ទុកបញ្ជីបានទេ។ សូមព្យាយាមម្តងទៀត។'),
+        'page' => $text('Page', 'ទំព័រ'),
+        'of' => $text('of', '/'),
+        'customers' => $text('customers', 'នាក់'),
+        'payoff' => $text('Paid off', 'បង់ផ្តាច់'),
+        'completed' => $text('Fully paid', 'សងគ្រប់'),
+        'stage' => ['current' => $text('On time', 'ទាន់ពេល'), 'late1' => $text('1-'.$lateDays.' days', '១-'.$lateDays.' ថ្ងៃ'), 'late' => $text($lateDays + 1 .'-'.$badDays.' days', ($lateDays + 1).'-'.$badDays.' ថ្ងៃ'), 'bad' => $text('Bad', 'ខូច')],
+        'flagged' => $text('Flagged', 'បានសម្គាល់'),
+        'cols' => [
+            'loan' => $text('Loan #', 'លេខកិច្ចសន្យា'), 'customer' => $text('Customer', 'អតិថិជន'), 'phone' => $text('Phone', 'ទូរស័ព្ទ'),
+            'branch' => $text('Branch', 'សាខា'), 'date' => $text('Date', 'កាលបរិច្ឆេទ'), 'loan_date' => $text('Loan date', 'ថ្ងៃខ្ចី'),
+            'product' => $text('Product', 'ទំនិញ'), 'principal' => $text('Principal', 'ប្រាក់ដើម'), 'down' => $text('Down payment', 'ប្រាក់កក់'),
+            'interest' => $text('Interest', 'ការប្រាក់'), 'total' => $text('Total', 'សរុប'), 'terms' => $text('Terms', 'ចំនួនដង'),
+            'type' => $text('Type', 'ប្រភេទ'), 'amount' => $text('Amount', 'ចំនួនទឹកប្រាក់'), 'penalty' => $text('Penalty', 'ពិន័យ'),
+            'discount' => $text('Discount', 'បញ្ចុះតម្លៃ'), 'method' => $text('Method', 'វិធីបង់'), 'receipt' => $text('Receipt', 'វិក្កយបត្រ'),
+            'by' => $text('Received by', 'អ្នកទទួល'), 'closed_on' => $text('Closed on', 'ថ្ងៃបិទ'), 'kind' => $text('Result', 'លទ្ធផល'),
+            'outstanding' => $text('Outstanding', 'នៅជំពាក់'), 'arrears' => $text('Overdue amount', 'ប្រាក់ហួសកំណត់'),
+            'dpd' => $text('Days late', 'ថ្ងៃយឺត'), 'last_paid' => $text('Last paid', 'បង់ចុងក្រោយ'), 'status' => $text('Status', 'ស្ថានភាព'),
+        ],
+    ];
+@endphp
+
+@section('loan_css')
+<style>
+    .lcr-head { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:12px; }
+    .lcr-head h1 { margin:0; font-size:20px; font-weight:700; }
+    .lcr-head .lcr-sub { color:#64748b; font-size:13px; margin-top:4px; }
+    .lcr-filters { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; background:#fff; border:1px solid #e2e8f0; border-radius:8px; padding:12px 14px; margin-bottom:14px; }
+    .lcr-filters label { display:block; font-size:12px; color:#475569; margin-bottom:4px; }
+    .lcr-filters .form-control { min-width:150px; }
+    .lcr-periods .btn { min-width:84px; }
+    .lcr-cards { display:grid; grid-template-columns:repeat(6, minmax(0, 1fr)); gap:10px; margin-bottom:14px; }
+    .lcr-card { background:#fff; border:1px solid #e2e8f0; border-left:4px solid #94a3b8; border-radius:8px; padding:12px; min-width:0; cursor:pointer; text-align:left; width:100%; }
+    .lcr-card:hover, .lcr-card:focus { box-shadow:0 2px 8px rgba(15,23,42,.08); outline:none; }
+    .lcr-card span { display:block; font-size:12px; color:#64748b; }
+    .lcr-card strong { display:block; font-size:20px; font-variant-numeric:tabular-nums; }
+    .lcr-card small { display:block; color:#475569; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+    .lcr-card.c-new { border-left-color:#2563eb; } .lcr-card.c-repaid { border-left-color:#16a34a; }
+    .lcr-card.c-active { border-left-color:#0891b2; } .lcr-card.c-closed { border-left-color:#7c3aed; }
+    .lcr-card.c-late { border-left-color:#d97706; } .lcr-card.c-bad { border-left-color:#dc2626; }
+    .lcr-box { background:#fff; border:1px solid #e2e8f0; border-radius:8px; padding:12px 14px; margin-bottom:14px; }
+    .lcr-box h2 { font-size:16px; font-weight:700; margin:0 0 10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; }
+    .lcr-table { margin-bottom:0; }
+    .lcr-table th { white-space:nowrap; font-size:12px; background:#f8fafc; text-align:center; vertical-align:middle !important; }
+    .lcr-table td { font-size:13px; white-space:nowrap; vertical-align:middle !important; }
+    .lcr-table td.n, .lcr-table th.n { text-align:right; font-variant-numeric:tabular-nums; }
+    .lcr-table tr.lcr-total td { font-weight:700; background:#f1f5f9; }
+    .lcr-table .g-new { background:#eff6ff; } .lcr-table .g-repaid { background:#f0fdf4; }
+    .lcr-table .g-active { background:#ecfeff; } .lcr-table .g-late { background:#fffbeb; }
+    .lcr-table .g-bad { background:#fef2f2; } .lcr-table .g-closed { background:#f5f3ff; }
+    .lcr-tabs { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px; }
+    .lcr-tabs .btn .badge { margin-left:4px; }
+    .lcr-list-tools { display:flex; flex-wrap:wrap; gap:8px; justify-content:space-between; align-items:center; margin-bottom:8px; }
+    .lcr-list-tools input { max-width:280px; }
+    .lcr-pager { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-top:8px; }
+    .lcr-stage { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; }
+    .lcr-stage.s-current { background:#dcfce7; color:#166534; } .lcr-stage.s-late1 { background:#fef9c3; color:#854d0e; }
+    .lcr-stage.s-late { background:#ffedd5; color:#9a3412; } .lcr-stage.s-bad { background:#fee2e2; color:#991b1b; }
+    .lcr-note { color:#64748b; font-size:12px; margin:8px 0 0; }
+    @media (max-width:1199px) { .lcr-cards { grid-template-columns:repeat(3, minmax(0, 1fr)); } }
+    @media (max-width:767px) { .lcr-cards { grid-template-columns:repeat(2, minmax(0, 1fr)); } .lcr-filters > div { flex:1 1 100%; } }
+</style>
+@endsection
+
+@section('content_body')
+<div class="lcr-head">
+    <div>
+        <h1><i class="fa fa-users" aria-hidden="true"></i> {{ $text('Customer Report by Branch', 'របាយការណ៍ភ្ញៀវតាមសាខា') }}</h1>
+        <div class="lcr-sub">
+            {{ $periods[$range['period']] ?? '' }}: <strong>{{ $range['label'] }}</strong>
+            ({{ $range['from']->toDateString() }} → {{ $range['to']->toDateString() }})
+            · {{ $text('Balances as of', 'សមតុល្យគិតត្រឹម') }} <strong>{{ $range['as_of']->toDateString() }}</strong>
+        </div>
+    </div>
+    <div>
+        <a href="{{ route('loan-management.reports.customers.export', $query) }}" class="btn btn-success"><i class="fa fa-download" aria-hidden="true"></i> {{ $text('Branch summary CSV', 'ទាញយកសង្ខេបសាខា CSV') }}</a>
+    </div>
+</div>
+
+<form method="GET" action="{{ route('loan-management.reports.customers') }}" class="lcr-filters" id="lcrFilters">
+    <input type="hidden" name="period" id="lcrPeriod" value="{{ $filters['period'] }}">
+    <div>
+        <label>{{ $text('Period', 'រយៈពេល') }}</label>
+        <div class="btn-group lcr-periods" role="group" aria-label="{{ $text('Period', 'រយៈពេល') }}">
+            @foreach($periods as $key => $label)
+                <button type="button" class="btn btn-sm {{ $filters['period'] === $key ? 'btn-primary' : 'btn-default' }}" data-lcr-period="{{ $key }}" aria-pressed="{{ $filters['period'] === $key ? 'true' : 'false' }}">{{ $label }}</button>
+            @endforeach
+        </div>
+    </div>
+    <div class="lcr-single" @if($filters['period'] === 'custom') style="display:none" @endif>
+        <label for="lcrDate">{{ $text('Date', 'កាលបរិច្ឆេទ') }}</label>
+        <input id="lcrDate" name="date" class="form-control input-sm" type="{{ $dateInput }}" value="{{ $dateValue }}"
+               @if($dateInput === 'number') min="2000" max="2100" step="1" @endif @if($filters['period'] === 'custom') disabled @endif>
+    </div>
+    <div class="lcr-range" @if($filters['period'] !== 'custom') style="display:none" @endif>
+        <label for="lcrFrom">{{ $text('From', 'ពី') }}</label>
+        <input id="lcrFrom" name="from" type="date" class="form-control input-sm" value="{{ $filters['from'] }}" @if($filters['period'] !== 'custom') disabled @endif>
+    </div>
+    <div class="lcr-range" @if($filters['period'] !== 'custom') style="display:none" @endif>
+        <label for="lcrTo">{{ $text('To', 'ដល់') }}</label>
+        <input id="lcrTo" name="to" type="date" class="form-control input-sm" value="{{ $filters['to'] }}" @if($filters['period'] !== 'custom') disabled @endif>
+    </div>
+    <div>
+        <label for="lcrBranch">{{ $text('Branch', 'សាខា') }}</label>
+        <select id="lcrBranch" name="branch" class="form-control input-sm">
+            @if(count($branches) > 1)
+                <option value="">{{ $text('All branches', 'គ្រប់សាខា') }}</option>
+            @endif
+            @foreach($branches as $id => $name)
+                <option value="{{ $id }}" @selected((int) $branch === (int) $id)>{{ $name }}</option>
+            @endforeach
+        </select>
+    </div>
+    <div>
+        <button type="submit" class="btn btn-primary btn-sm"><i class="fa fa-search" aria-hidden="true"></i> {{ $text('Show', 'បង្ហាញ') }}</button>
+    </div>
+</form>
+
+<div class="lcr-cards">
+    <button type="button" class="lcr-card c-new" data-lcr-open="new">
+        <span>{{ $lists['new'] }}</span><strong>{{ $num($t['new_count']) }}</strong>
+        <small>{{ $text('Principal', 'ប្រាក់ដើម') }} ${{ $money($t['new_principal']) }}</small>
+    </button>
+    <button type="button" class="lcr-card c-repaid" data-lcr-open="repaid">
+        <span>{{ $lists['repaid'] }}</span><strong>{{ $num($t['repay_customers']) }}</strong>
+        <small>{{ $text('Collected', 'ប្រមូលបាន') }} ${{ $money($t['repay_amount']) }} · {{ $pct($t['collection_rate']) }}</small>
+    </button>
+    <button type="button" class="lcr-card c-active" data-lcr-open="active">
+        <span>{{ $lists['active'] }}</span><strong>{{ $num($t['active_count']) }}</strong>
+        <small>{{ $text('Outstanding', 'នៅជំពាក់') }} ${{ $money($t['outstanding']) }}</small>
+    </button>
+    <button type="button" class="lcr-card c-closed" data-lcr-open="closed">
+        <span>{{ $lists['closed'] }}</span><strong>{{ $num($t['closed_count']) }}</strong>
+        <small>{{ $text('Paid off', 'បង់ផ្តាច់') }} {{ $num($t['payoff_count']) }} · ${{ $money($t['payoff_amount']) }}</small>
+    </button>
+    <button type="button" class="lcr-card c-late" data-lcr-open="late">
+        <span>{{ $lists['late'] }} (1-{{ $badDays }} {{ $text('days', 'ថ្ងៃ') }})</span><strong>{{ $num($t['late1_count'] + $t['late_count']) }}</strong>
+        <small>{{ $text('Overdue', 'ហួសកំណត់') }} ${{ $money($t['late1_arrears'] + $t['late_arrears']) }}</small>
+    </button>
+    <button type="button" class="lcr-card c-bad" data-lcr-open="bad">
+        <span>{{ $lists['bad'] }} (&gt;{{ $badDays }} {{ $text('days', 'ថ្ងៃ') }})</span><strong>{{ $num($t['bad_count']) }}</strong>
+        <small>{{ $text('Outstanding', 'នៅជំពាក់') }} ${{ $money($t['bad_outstanding']) }} · PAR {{ $pct($t['par_rate']) }}</small>
+    </button>
+</div>
+
+<div class="lcr-box">
+    <h2>{{ $text('By branch', 'តាមសាខា') }}</h2>
+    <div class="table-responsive">
+        <table class="table table-bordered table-condensed lcr-table">
+            <thead>
+                <tr>
+                    <th rowspan="2">{{ $text('Branch', 'សាខា') }}</th>
+                    <th colspan="3" class="g-new">{{ $lists['new'] }}</th>
+                    <th colspan="5" class="g-repaid">{{ $lists['repaid'] }}</th>
+                    <th colspan="2" class="g-active">{{ $lists['active'] }}</th>
+                    <th colspan="2" class="g-late">1-{{ $lateDays }} {{ $text('days', 'ថ្ងៃ') }}</th>
+                    <th colspan="2" class="g-late">{{ $lateDays + 1 }}-{{ $badDays }} {{ $text('days', 'ថ្ងៃ') }}</th>
+                    <th colspan="2" class="g-bad">{{ $lists['bad'] }}</th>
+                    <th colspan="3" class="g-closed">{{ $lists['closed'] }}</th>
+                    <th rowspan="2">PAR {{ $lateDays }}+</th>
+                </tr>
+                <tr>
+                    <th class="n g-new">{{ $text('Loans', 'កិច្ចសន្យា') }}</th>
+                    <th class="n g-new">{{ $text('Principal', 'ប្រាក់ដើម') }}</th>
+                    <th class="n g-new">{{ $text('Down', 'ប្រាក់កក់') }}</th>
+                    <th class="n g-repaid">{{ $text('Customers', 'ភ្ញៀវ') }}</th>
+                    <th class="n g-repaid">{{ $text('Collected', 'ប្រមូលបាន') }}</th>
+                    <th class="n g-repaid">{{ $text('Penalty', 'ពិន័យ') }}</th>
+                    <th class="n g-repaid">{{ $text('Due', 'ត្រូវបង់') }}</th>
+                    <th class="n g-repaid">{{ $text('Rate', 'អត្រា') }}</th>
+                    <th class="n g-active">{{ $text('Loans', 'កិច្ចសន្យា') }}</th>
+                    <th class="n g-active">{{ $text('Outstanding', 'នៅជំពាក់') }}</th>
+                    <th class="n g-late">{{ $text('Loans', 'កិច្ចសន្យា') }}</th>
+                    <th class="n g-late">{{ $text('Overdue', 'ហួសកំណត់') }}</th>
+                    <th class="n g-late">{{ $text('Loans', 'កិច្ចសន្យា') }}</th>
+                    <th class="n g-late">{{ $text('Overdue', 'ហួសកំណត់') }}</th>
+                    <th class="n g-bad">{{ $text('Loans', 'កិច្ចសន្យា') }}</th>
+                    <th class="n g-bad">{{ $text('Outstanding', 'នៅជំពាក់') }}</th>
+                    <th class="n g-closed">{{ $text('Loans', 'កិច្ចសន្យា') }}</th>
+                    <th class="n g-closed">{{ $text('Paid off', 'បង់ផ្តាច់') }}</th>
+                    <th class="n g-closed">{{ $text('Payoff amount', 'ប្រាក់បង់ផ្តាច់') }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                @forelse(array_merge($branchRows, [array_merge($t, ['branch' => $text('Total', 'សរុប'), '_total' => true])]) as $row)
+                    <tr class="{{ ! empty($row['_total']) ? 'lcr-total' : '' }}">
+                        <td>{{ $row['branch'] }}</td>
+                        <td class="n">{{ $num($row['new_count']) }}</td>
+                        <td class="n">{{ $money($row['new_principal']) }}</td>
+                        <td class="n">{{ $money($row['new_down']) }}</td>
+                        <td class="n">{{ $num($row['repay_customers']) }}</td>
+                        <td class="n">{{ $money($row['repay_amount']) }}</td>
+                        <td class="n">{{ $money($row['repay_penalty']) }}</td>
+                        <td class="n">{{ $money($row['due_amount']) }}</td>
+                        <td class="n">{{ $pct($row['collection_rate']) }}</td>
+                        <td class="n">{{ $num($row['active_count']) }}</td>
+                        <td class="n">{{ $money($row['outstanding']) }}</td>
+                        <td class="n">{{ $num($row['late1_count']) }}</td>
+                        <td class="n">{{ $money($row['late1_arrears']) }}</td>
+                        <td class="n">{{ $num($row['late_count']) }}</td>
+                        <td class="n">{{ $money($row['late_arrears']) }}</td>
+                        <td class="n">{{ $num($row['bad_count']) }}</td>
+                        <td class="n">{{ $money($row['bad_outstanding']) }}</td>
+                        <td class="n">{{ $num($row['closed_count']) }}</td>
+                        <td class="n">{{ $num($row['payoff_count']) }}</td>
+                        <td class="n">{{ $money($row['payoff_amount']) }}</td>
+                        <td class="n">{{ $pct($row['par_rate']) }}</td>
+                    </tr>
+                @empty
+                @endforelse
+            </tbody>
+        </table>
+    </div>
+    <p class="lcr-note">
+        @if($hiddenBranches > 0)
+            {{ $text($hiddenBranches.' branches without loans are not shown.', 'សាខា '.$hiddenBranches.' ដែលគ្មានកិច្ចសន្យា មិនបង្ហាញ។') }}
+        @endif
+        {{ $text('Collected = instalment repayments in the period (down payments not included: ', 'ប្រមូលបាន = ការសងរំលស់ក្នុងរយៈពេល (មិនរាប់ប្រាក់កក់៖ ') }}${{ $money($t['down_amount']) }}).
+        {{ $text('Rate = collected ÷ instalments due in the period.', 'អត្រា = ប្រមូលបាន ÷ ប្រាក់ត្រូវបង់ក្នុងរយៈពេល។') }}
+        {{ $text('Late and bad are counted from the oldest unpaid instalment; bad = more than '.$badDays.' days late or marked legal / written off / blacklisted.', 'យឺត និងខូច រាប់ពីរំលស់ចាស់ជាងគេដែលមិនទាន់បង់។ ខូច = យឺតលើស '.$badDays.' ថ្ងៃ ឬបានសម្គាល់ជាផ្លូវច្បាប់ / លុបចោល / បញ្ជីខ្មៅ។') }}
+    </p>
+</div>
+
+@if(! empty($report['methods']))
+<div class="lcr-box">
+    <h2>{{ $text('Money received by payment method', 'ប្រាក់ទទួលបានតាមវិធីបង់') }}</h2>
+    <div class="table-responsive">
+        <table class="table table-bordered table-condensed lcr-table">
+            <thead>
+                <tr>
+                    <th>{{ $text('Branch', 'សាខា') }}</th>
+                    @foreach(array_keys($report['method_totals']) as $method)
+                        <th class="n">{{ $method }}</th>
+                    @endforeach
+                    <th class="n">{{ $text('Total', 'សរុប') }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($report['methods'] as $branchId => $methods)
+                    <tr>
+                        <td>{{ $branches[$branchId] ?? '#'.$branchId }}</td>
+                        @foreach(array_keys($report['method_totals']) as $method)
+                            <td class="n">{{ $money($methods[$method] ?? 0) }}</td>
+                        @endforeach
+                        <td class="n">{{ $money(array_sum($methods)) }}</td>
+                    </tr>
+                @endforeach
+                <tr class="lcr-total">
+                    <td>{{ $text('Total', 'សរុប') }}</td>
+                    @foreach($report['method_totals'] as $amount)
+                        <td class="n">{{ $money($amount) }}</td>
+                    @endforeach
+                    <td class="n">{{ $money(array_sum($report['method_totals'])) }}</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+    <p class="lcr-note">{{ $text('Includes down payments and repayments.', 'រួមទាំងប្រាក់កក់ និងការសងរំលស់។') }}</p>
+</div>
+@endif
+
+<div class="lcr-box" id="lcrLists">
+    <h2>
+        <span>{{ $text('Customer lists', 'បញ្ជីភ្ញៀវ') }}</span>
+        <a href="#" class="btn btn-default btn-sm" id="lcrListExport"><i class="fa fa-download" aria-hidden="true"></i> {{ $text('This list as CSV', 'ទាញយកបញ្ជីនេះ CSV') }}</a>
+    </h2>
+    <div class="lcr-tabs" role="tablist">
+        @foreach($lists as $key => $label)
+            <button type="button" class="btn btn-sm btn-default" role="tab" aria-selected="false" data-lcr-list="{{ $key }}">
+                {{ $label }} <span class="badge">{{ $num($listCounts[$key]) }}</span>
+            </button>
+        @endforeach
+    </div>
+    <div class="lcr-list-tools">
+        <input type="search" class="form-control input-sm" id="lcrSearch" maxlength="100" placeholder="{{ $text('Search name, phone or loan #', 'ស្វែងរកឈ្មោះ ទូរស័ព្ទ ឬលេខកិច្ចសន្យា') }}" aria-label="{{ $text('Search', 'ស្វែងរក') }}">
+        <span class="text-muted" id="lcrListInfo" aria-live="polite"></span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-bordered table-condensed table-hover lcr-table" id="lcrListTable">
+            <thead></thead>
+            <tbody></tbody>
+        </table>
+    </div>
+    <div class="lcr-pager">
+        <span id="lcrPageInfo" class="text-muted"></span>
+        <div class="btn-group">
+            <button type="button" class="btn btn-default btn-sm" id="lcrPrev" disabled>&laquo;</button>
+            <button type="button" class="btn btn-default btn-sm" id="lcrNext" disabled>&raquo;</button>
+        </div>
+    </div>
+</div>
+@endsection
+
+@section('loan_js')
+<script>
+(function () {
+    var cfg = {
+        listUrl: @json(route('loan-management.reports.customers.list', '__LIST__'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT),
+        exportUrl: @json(route('loan-management.reports.customers.export'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT),
+        loanUrl: @json(route('loan-management.loans.view', '__ID__'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT),
+        query: @json((object) $query, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT),
+        t: @json($i18n, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT)
+    };
+    var C = cfg.t.cols;
+    var columns = {
+        'new': [['loan_number', C.loan], ['customer', C.customer], ['phone', C.phone], ['branch', C.branch], ['date', C.date], ['product', C.product], ['principal', C.principal, 'money'], ['down', C.down, 'money'], ['interest', C.interest, 'money'], ['total', C.total, 'money'], ['terms', C.terms, 'int']],
+        repaid: [['date', C.date], ['loan_number', C.loan], ['customer', C.customer], ['phone', C.phone], ['branch', C.branch], ['type', C.type], ['amount', C.amount, 'money'], ['penalty', C.penalty, 'money'], ['discount', C.discount, 'money'], ['method', C.method], ['receipt', C.receipt], ['by', C.by]],
+        closed: [['date', C.closed_on], ['loan_number', C.loan], ['customer', C.customer], ['phone', C.phone], ['branch', C.branch], ['loan_date', C.loan_date], ['total', C.total, 'money'], ['terms', C.terms, 'int'], ['kind', C.kind, 'kind']],
+        active: [['loan_number', C.loan], ['customer', C.customer], ['phone', C.phone], ['branch', C.branch], ['loan_date', C.loan_date], ['outstanding', C.outstanding, 'money'], ['arrears', C.arrears, 'money'], ['dpd', C.dpd, 'int'], ['last_paid', C.last_paid], ['stage', C.status, 'stage']]
+    };
+    columns.late = columns.active;
+    columns.bad = columns.active;
+
+    var state = { list: null, page: 1, q: '', req: 0 };
+    var tabs = document.querySelectorAll('[data-lcr-list]');
+    var table = document.getElementById('lcrListTable');
+    var info = document.getElementById('lcrListInfo');
+    var pageInfo = document.getElementById('lcrPageInfo');
+    var prev = document.getElementById('lcrPrev');
+    var next = document.getElementById('lcrNext');
+    var search = document.getElementById('lcrSearch');
+    var exportLink = document.getElementById('lcrListExport');
+
+    function esc(v) {
+        return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+    function money(v) {
+        return Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+    function qs(extra) {
+        var p = new URLSearchParams();
+        Object.keys(cfg.query).forEach(function (k) { p.set(k, cfg.query[k]); });
+        Object.keys(extra || {}).forEach(function (k) { if (extra[k] !== '' && extra[k] != null) { p.set(k, extra[k]); } });
+        return p.toString();
+    }
+    function cell(row, col) {
+        var v = row[col[0]];
+        if (col[2] === 'money') { return '<td class="n">' + money(v) + '</td>'; }
+        if (col[2] === 'int') { return '<td class="n">' + esc(Number(v || 0)) + '</td>'; }
+        if (col[2] === 'kind') { return '<td>' + esc(v === 'payoff' ? cfg.t.payoff : cfg.t.completed) + '</td>'; }
+        if (col[2] === 'stage') {
+            var s = String(v || 'current');
+            return '<td><span class="lcr-stage s-' + esc(s) + '">' + esc(cfg.t.stage[s] || s) + '</span>' + (row.flagged ? ' <i class="fa fa-flag text-danger" title="' + esc(cfg.t.flagged) + '"></i>' : '') + '</td>';
+        }
+        if (col[0] === 'loan_number' && row.loan_id) {
+            return '<td><a href="' + esc(cfg.loanUrl.replace('__ID__', encodeURIComponent(row.loan_id))) + '" target="_blank" rel="noopener">' + esc(v) + '</a></td>';
+        }
+        return '<td>' + esc(v) + '</td>';
+    }
+    function setPager(page, pages, total) {
+        state.page = page;
+        prev.disabled = page <= 1;
+        next.disabled = page >= pages;
+        pageInfo.textContent = total ? (cfg.t.page + ' ' + page + ' ' + cfg.t.of + ' ' + pages) : '';
+        info.textContent = total + ' ' + cfg.t.customers;
+    }
+    function load(page) {
+        if (!state.list) { return; }
+        var cols = columns[state.list];
+        var id = ++state.req;
+        table.tHead.innerHTML = '<tr>' + cols.map(function (c) { return '<th' + (c[2] && c[2] !== 'kind' && c[2] !== 'stage' ? ' class="n"' : '') + '>' + esc(c[1]) + '</th>'; }).join('') + '</tr>';
+        table.tBodies[0].innerHTML = '<tr><td colspan="' + cols.length + '" class="text-center text-muted"><i class="fa fa-spinner fa-spin"></i> ' + esc(cfg.t.loading) + '</td></tr>';
+        prev.disabled = true;
+        next.disabled = true;
+        exportLink.href = cfg.exportUrl + '?' + qs({ list: state.list });
+
+        fetch(cfg.listUrl.replace('__LIST__', state.list) + '?' + qs({ page: page, q: state.q }), {
+            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            credentials: 'same-origin'
+        }).then(function (r) {
+            if (!r.ok) { throw new Error('HTTP ' + r.status); }
+            return r.json();
+        }).then(function (data) {
+            if (id !== state.req) { return; }
+            var rows = data.rows || [];
+            table.tBodies[0].innerHTML = rows.length
+                ? rows.map(function (row) { return '<tr>' + cols.map(function (c) { return cell(row, c); }).join('') + '</tr>'; }).join('')
+                : '<tr><td colspan="' + cols.length + '" class="text-center text-muted">' + esc(cfg.t.empty) + '</td></tr>';
+            setPager(data.page || 1, data.pages || 1, data.total || 0);
+        }).catch(function () {
+            if (id !== state.req) { return; }
+            table.tBodies[0].innerHTML = '<tr><td colspan="' + cols.length + '" class="text-center text-danger">' + esc(cfg.t.error) + '</td></tr>';
+            info.textContent = '';
+            pageInfo.textContent = '';
+        });
+    }
+    function open(list) {
+        if (!columns[list]) { return; }
+        state.list = list;
+        Array.prototype.forEach.call(tabs, function (b) {
+            var on = b.getAttribute('data-lcr-list') === list;
+            b.className = 'btn btn-sm ' + (on ? 'btn-primary' : 'btn-default');
+            b.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+        load(1);
+    }
+
+    Array.prototype.forEach.call(tabs, function (b) {
+        b.addEventListener('click', function () { search.value = ''; state.q = ''; open(b.getAttribute('data-lcr-list')); });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-lcr-open]'), function (b) {
+        b.addEventListener('click', function () {
+            search.value = '';
+            state.q = '';
+            open(b.getAttribute('data-lcr-open'));
+            document.getElementById('lcrLists').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+    });
+    prev.addEventListener('click', function () { if (state.page > 1) { load(state.page - 1); } });
+    next.addEventListener('click', function () { load(state.page + 1); });
+    var timer = null;
+    search.addEventListener('input', function () {
+        clearTimeout(timer);
+        timer = setTimeout(function () { state.q = search.value.trim(); load(1); }, 350);
+    });
+
+    // Period buttons: switch the date input to match (day, month, year or a from/to range).
+    var form = document.getElementById('lcrFilters');
+    var periodInput = document.getElementById('lcrPeriod');
+    var dateInput = document.getElementById('lcrDate');
+    var today = new Date();
+    function pad(n) { return (n < 10 ? '0' : '') + n; }
+    Array.prototype.forEach.call(form.querySelectorAll('[data-lcr-period]'), function (b) {
+        b.addEventListener('click', function () {
+            var p = b.getAttribute('data-lcr-period');
+            var current = dateInput.value || '';
+            var y = current.slice(0, 4) || String(today.getFullYear());
+            periodInput.value = p;
+            Array.prototype.forEach.call(form.querySelectorAll('[data-lcr-period]'), function (o) {
+                var on = o === b;
+                o.className = 'btn btn-sm ' + (on ? 'btn-primary' : 'btn-default');
+                o.setAttribute('aria-pressed', on ? 'true' : 'false');
+            });
+            var custom = p === 'custom';
+            Array.prototype.forEach.call(form.querySelectorAll('.lcr-range'), function (el) {
+                el.style.display = custom ? '' : 'none';
+                el.querySelector('input').disabled = !custom;
+            });
+            form.querySelector('.lcr-single').style.display = custom ? 'none' : '';
+            dateInput.disabled = custom;
+            if (custom) { return; }
+            var full = /^\d{4}-\d{2}-\d{2}$/.test(current) ? current
+                : /^\d{4}-\d{2}$/.test(current) ? current + '-01'
+                : y + '-' + pad(today.getMonth() + 1) + '-' + pad(today.getDate());
+            dateInput.removeAttribute('min'); dateInput.removeAttribute('max'); dateInput.removeAttribute('step');
+            if (p === 'monthly') { dateInput.type = 'month'; dateInput.value = full.slice(0, 7); }
+            else if (p === 'yearly') { dateInput.type = 'number'; dateInput.min = '2000'; dateInput.max = '2100'; dateInput.step = '1'; dateInput.value = full.slice(0, 4); }
+            else { dateInput.type = 'date'; dateInput.value = full; }
+        });
+    });
+
+    open('bad');
+})();
+</script>
+@endsection

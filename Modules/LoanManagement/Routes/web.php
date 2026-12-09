@@ -15,6 +15,7 @@ use Modules\LoanManagement\Http\Controllers\LoanFromSellController;
 use Modules\LoanManagement\Http\Controllers\LoanImportExportController;
 use Modules\LoanManagement\Http\Controllers\LoanInstallmentListController;
 use Modules\LoanManagement\Http\Controllers\LoanLocationController;
+use Modules\LoanManagement\Http\Controllers\LoanCustomerReportController;
 use Modules\LoanManagement\Http\Controllers\LoanPaymentController;
 use Modules\LoanManagement\Http\Controllers\LoanProductController;
 use Modules\LoanManagement\Http\Controllers\LoanRoleController;
@@ -371,6 +372,10 @@ Route::middleware(['web', 'auth', 'SetSessionData', 'language', 'timezone', 'Adm
             Route::get('/reports/yearly-loan-summary', [DashboardController::class, 'yearlyLoanSummary'])->name('loan-management.reports.yearly-loan-summary');
             Route::get('/reports/payment-summary-by-type', [DashboardController::class, 'paymentSummaryByType'])->name('loan-management.reports.payment-summary-by-type');
             Route::get('/reports/payments', [DashboardController::class, 'paymentSummaryByType'])->name('loan-management.reports.payments');
+            Route::get('/reports/customers', [LoanCustomerReportController::class, 'index'])->name('loan-management.reports.customers');
+            Route::get('/reports/customers/export', [LoanCustomerReportController::class, 'export'])->name('loan-management.reports.customers.export');
+            Route::get('/reports/customers/list/{list}', [LoanCustomerReportController::class, 'customers'])
+                ->where('list', 'new|repaid|active|closed|late|bad')->name('loan-management.reports.customers.list');
         });
         Route::middleware('loan.permission:loan_management.blacklist.view|loan_management.view')->group(function () {
             Route::get('/blacklist/export-csv', [DashboardController::class, 'blacklistExportCsv'])->name('loan-management.blacklist.export-csv');
