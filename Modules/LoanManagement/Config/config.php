@@ -7,6 +7,15 @@ return [
     'db_connection' => 'mysql_loan',
     'loan_database_name' => env('DB_LOAN_DATABASE', 'loan'),
     // Menu items marked 'optional' in Config/navigation.php are hidden unless this is true.
+    // Nightly: close loans whose repayments cover every installment.
+    'automation' => [
+        'auto_close_paid' => (bool) env('LOAN_AUTO_CLOSE_PAID', true),
+    ],
+    // Customer grades A/B/C/D/N: a payment more than grace_days late counts as late; judged over the last N months.
+    'grades' => [
+        'grace_days' => (int) env('LOAN_GRADE_GRACE_DAYS', 3),
+        'months' => (int) env('LOAN_GRADE_MONTHS', 12),
+    ],
     'menu' => [
         'show_unused' => (bool) env('LOAN_MENU_SHOW_UNUSED', false),
     ],

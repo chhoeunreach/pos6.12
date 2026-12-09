@@ -376,7 +376,7 @@ Route::middleware(['web', 'auth', 'SetSessionData', 'language', 'timezone', 'Adm
             Route::get('/reports/customers', [LoanCustomerReportController::class, 'index'])->name('loan-management.reports.customers');
             Route::get('/reports/customers/export', [LoanCustomerReportController::class, 'export'])->name('loan-management.reports.customers.export');
             Route::get('/reports/customers/list/{list}', [LoanCustomerReportController::class, 'customers'])
-                ->where('list', 'new|repaid|active|closed|late|bad')->name('loan-management.reports.customers.list');
+                ->where('list', 'new|repaid|active|closed|late|bad|grade_[ABCDN]')->name('loan-management.reports.customers.list');
         });
         // Telegram reports: view / manage groups and schedule / send now.
         $tgView = 'loan.permission:loan_management.telegram_reports.view|loan_management.telegram_reports.manage|loan_management.telegram_reports.send|loan_management.setting';

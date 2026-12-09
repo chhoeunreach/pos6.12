@@ -534,6 +534,13 @@ class LoanTelegramReportService
             }
         }
 
+        // Customer grades (from the nightly grading), for the group's branches.
+        $grades = app(LoanCustomerGradeService::class)->branchCounts($branchIds)['total'] ?? [];
+        if (array_sum($grades) > 0) {
+            $lines[] = '🏷 ថ្នាក់ភ្ញៀវ: 🟢A ល្អ '.$num($grades['A']).' · 🟡B មធ្យម '.$num($grades['B'])
+                .' · 🟠C ហានិភ័យ '.$num($grades['C']).' · 🔴D ខូច '.$num($grades['D']).' · ⚪N ថ្មី '.$num($grades['N']);
+        }
+
         // Per branch, only branches with something to say.
         if (count($report['rows']) > 1) {
             $branchLines = [];

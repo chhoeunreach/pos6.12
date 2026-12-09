@@ -43,6 +43,8 @@ class LoanManagementServiceProvider extends ServiceProvider
                 UninstallLoanManagementCommand::class,
                 FlushLoanFeedViews::class,
                 \Modules\LoanManagement\Console\SendTelegramReportsCommand::class,
+                \Modules\LoanManagement\Console\CustomerGradesCommand::class,
+                \Modules\LoanManagement\Console\AutoClosePaidLoansCommand::class,
             ]);
 
             $this->app->booted(function () {
@@ -53,6 +55,15 @@ class LoanManagementServiceProvider extends ServiceProvider
                         ->withoutOverlapping();
                     $schedule->command('loan-management:collection-automation')
                         ->dailyAt('00:30')
+                        ->withoutOverlapping();
+                    // Close fully repaid loans, then grade customers, before the morning reports.
+                    if (config('loanmanagement.automation.auto_close_paid', true)) {
+                        $schedule->command('loan-management:auto-close-paid')
+                            ->dailyAt('01:00')
+                            ->withoutOverlapping();
+                    }
+                    $schedule->command('loan-management:customer-grades')
+                        ->dailyAt('01:15')
                         ->withoutOverlapping();
                     // Telegram reports: each report's own time is set on the Telegram Reports page.
                     $schedule->command('loan-management:telegram-reports')

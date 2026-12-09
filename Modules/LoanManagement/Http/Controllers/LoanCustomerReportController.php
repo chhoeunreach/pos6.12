@@ -4,6 +4,7 @@ namespace Modules\LoanManagement\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
+use Modules\LoanManagement\Services\Reports\LoanCustomerGradeService;
 use Modules\LoanManagement\Services\Reports\LoanPortfolioReportService;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -13,7 +14,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 class LoanCustomerReportController extends Controller
 {
-    public function __construct(protected LoanPortfolioReportService $reports)
+    public function __construct(protected LoanPortfolioReportService $reports, protected LoanCustomerGradeService $grades)
     {
     }
 
@@ -23,6 +24,7 @@ class LoanCustomerReportController extends Controller
 
         return view('loanmanagement::reports.customer_report', [
             'report' => $this->reports->build($range, $branchIds),
+            'grades' => $this->grades->branchCounts($branchIds, $allowed),
             'range' => $range,
             'branches' => $this->reports->branches($allowed),
             'branch' => $branch,
@@ -40,11 +42,17 @@ class LoanCustomerReportController extends Controller
     /** One customer list (JSON, 50 a page) for the tabs of the page. */
     public function customers(Request $request, string $list)
     {
-        abort_unless(in_array($list, LoanPortfolioReportService::LISTS, true), 404);
-        [$range, $branchIds] = $this->filters($request);
+        $grade = $this->gradeList($list);
+        abort_unless($grade !== null || in_array($list, LoanPortfolioReportService::LISTS, true), 404);
+        [$range, $branchIds, $allowed] = $this->filters($request);
         $page = min(100000, max(1, (int) $this->scalar($request->query('page', 1))));
         $search = trim(mb_substr((string) $request->query('q', ''), 0, 100));
-        $res = $this->reports->customers($list, $range, $branchIds, $search, 50, ($page - 1) * 50);
+        $res = $grade !== null
+            ? $this->grades->list($grade, $branchIds, $search, 50, ($page - 1) * 50, $this->reports->branches($branchIds), $allowed)
+            : $this->reports->customers($list, $range, $branchIds, $search, 50, ($page - 1) * 50);
+        if ($grade === null && in_array($list, ['active', 'late', 'bad', 'new', 'repaid', 'closed'], true)) {
+            $res['rows'] = $this->withGrades($res['rows']);
+        }
 
         return response()->json([
             'success' => true,
@@ -60,12 +68,15 @@ class LoanCustomerReportController extends Controller
     /** CSV (opens in Excel): the branch summary, or one customer list (?list=bad ...). */
     public function export(Request $request): StreamedResponse
     {
-        [$range, $branchIds] = $this->filters($request);
+        [$range, $branchIds, $allowed] = $this->filters($request);
         $list = (string) $request->query('list', '');
         $stamp = $range['from']->format('Ymd').($range['to']->ne($range['from']) ? '-'.$range['to']->format('Ymd') : '');
 
-        if (in_array($list, LoanPortfolioReportService::LISTS, true)) {
-            $rows = $this->reports->customers($list, $range, $branchIds, '', PHP_INT_MAX)['all'];
+        $grade = $this->gradeList($list);
+        if ($grade !== null || in_array($list, LoanPortfolioReportService::LISTS, true)) {
+            $rows = $grade !== null
+                ? $this->grades->list($grade, $branchIds, '', PHP_INT_MAX, 0, $this->reports->branches($branchIds), $allowed)['rows']
+                : $this->withGrades($this->reports->customers($list, $range, $branchIds, '', PHP_INT_MAX)['all']);
             $columns = $rows ? array_keys($rows[0]) : ['loan_number'];
             $data = array_map(fn ($r) => array_map(fn ($c) => $r[$c] ?? '', $columns), $rows);
 
@@ -103,6 +114,24 @@ class LoanCustomerReportController extends Controller
         }
 
         return [$range, $branch !== null ? [$branch] : $visible, $allowed, $branch];
+    }
+
+    /** "grade_A" … "grade_N" → the grade, otherwise null. */
+    protected function gradeList(string $list): ?string
+    {
+        return preg_match('/^grade_([ABCDN])$/', $list, $m) ? $m[1] : null;
+    }
+
+    /** Adds each row's customer grade. */
+    protected function withGrades(array $rows): array
+    {
+        $map = $this->grades->gradesOf(array_values(array_filter(array_map(fn ($r) => (int) ($r['customer_id'] ?? 0), $rows))));
+        foreach ($rows as &$r) {
+            $r['grade'] = $map[(int) ($r['customer_id'] ?? 0)] ?? '';
+        }
+        unset($r);
+
+        return $rows;
     }
 
     protected function scalar($value): ?string

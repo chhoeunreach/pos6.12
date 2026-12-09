@@ -19,6 +19,7 @@ class UpgradeLoanFeaturesCommand extends Command
             '2026_10_07_000001_add_daily_penalty_rate_to_loans.php',
             '2026_10_29_000001_ensure_loan_ptp_fields.php',
             '2026_12_09_000001_create_loan_report_telegram_tables.php',
+            '2026_12_09_000002_create_loan_customer_grades_tables.php',
         ];
         // The folder is "Migrations" in git; Linux paths are case-sensitive.
         $dir = is_dir(module_path('LoanManagement', 'Database/Migrations')) ? 'Database/Migrations' : 'Database/migrations';
