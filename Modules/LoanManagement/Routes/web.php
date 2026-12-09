@@ -389,6 +389,7 @@ Route::middleware(['web', 'auth', 'SetSessionData', 'language', 'timezone', 'Adm
         Route::put('/reports/telegram/groups/{id}', [LoanTelegramReportController::class, 'updateGroup'])->whereNumber('id')->middleware($tgManage)->name('loan-management.reports.telegram.groups.update');
         Route::post('/reports/telegram/groups/{id}/toggle', [LoanTelegramReportController::class, 'toggleGroup'])->whereNumber('id')->middleware($tgManage)->name('loan-management.reports.telegram.groups.toggle');
         Route::delete('/reports/telegram/groups/{id}', [LoanTelegramReportController::class, 'destroyGroup'])->whereNumber('id')->middleware($tgManage)->name('loan-management.reports.telegram.groups.destroy');
+        Route::post('/reports/telegram/install', [LoanTelegramReportController::class, 'install'])->middleware($tgManage)->name('loan-management.reports.telegram.install');
         Route::post('/reports/telegram/schedules', [LoanTelegramReportController::class, 'saveSchedules'])->middleware($tgManage)->name('loan-management.reports.telegram.schedules');
         Route::post('/reports/telegram/groups/{id}/test', [LoanTelegramReportController::class, 'testGroup'])->whereNumber('id')->middleware($tgSend)->name('loan-management.reports.telegram.groups.test');
         Route::post('/reports/telegram/send', [LoanTelegramReportController::class, 'sendNow'])->middleware($tgSend)->name('loan-management.reports.telegram.send');

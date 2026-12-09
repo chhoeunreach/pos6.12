@@ -22,7 +22,12 @@ class LoanTelegramReportController extends Controller
 
     public function index(Request $request)
     {
-        abort_unless($this->telegram->ready(), 503, 'Run php artisan migrate to install Telegram reports.');
+        if (! $this->telegram->ready()) {
+            return view('loanmanagement::reports.telegram_setup', [
+                'canInstall' => $this->can('loan_management.telegram_reports.manage|loan_management.setting'),
+                'isKhmer' => session('user.language', config('app.locale')) === 'km',
+            ]);
+        }
         $allowed = $this->reports->allowedBranchIds($request->user());
         $groups = $this->visibleGroups($allowed);
 
@@ -39,6 +44,27 @@ class LoanTelegramReportController extends Controller
             'canSend' => $this->can('loan_management.telegram_reports.send|loan_management.telegram_reports.manage|loan_management.setting'),
             'isKhmer' => session('user.language', config('app.locale')) === 'km',
         ]);
+    }
+
+    /** Creates the Telegram report tables (the module's migrations are not run by a plain php artisan migrate). */
+    public function install()
+    {
+        if (! $this->telegram->ready()) {
+            $file = '2026_12_09_000001_create_loan_report_telegram_tables.php';
+            $dir = is_dir(module_path('LoanManagement', 'Database/Migrations')) ? 'Database/Migrations' : 'Database/migrations';
+            try {
+                \Illuminate\Support\Facades\Artisan::call('migrate', [
+                    '--database' => 'mysql_loan', '--path' => [module_path('LoanManagement', $dir.'/'.$file)],
+                    '--realpath' => true, '--force' => true,
+                ]);
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::error('Loan Telegram reports install failed', ['error' => $e->getMessage()]);
+
+                return redirect()->route('loan-management.reports.telegram')->with('status', ['success' => 0, 'msg' => 'Install failed: '.$e->getMessage()]);
+            }
+        }
+
+        return redirect()->route('loan-management.reports.telegram')->with('status', ['success' => 1, 'msg' => 'Telegram reports installed']);
     }
 
     public function storeGroup(Request $request)
