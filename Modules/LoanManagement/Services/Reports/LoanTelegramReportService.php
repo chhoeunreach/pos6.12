@@ -428,7 +428,11 @@ class LoanTelegramReportService
             return 'The bot token is wrong or was revoked (401). Update it in Telegram settings.';
         }
         if (stripos($d, 'chat not found') !== false) {
-            return 'Chat not found: check the chat ID and add the bot to the group. ('.$d.')';
+            $bot = TelegramSettingsService::botUsername();
+            $bot = $bot !== '' ? '@'.ltrim($bot, '@') : 'the loan bot';
+
+            return "Chat not found: {$bot} is not a member of this group. Add {$bot} to the group (the POS bot being there is not enough), then test again. "
+                .'/ រកមិនឃើញក្រុម៖ សូមបញ្ចូល '.$bot.' ទៅក្នុងក្រុមនេះ រួចចុចតេស្តម្តងទៀត។';
         }
         if (stripos($d, 'bot was kicked') !== false || stripos($d, 'not a member') !== false) {
             return 'The bot is not in this group any more: add it again. ('.$d.')';
