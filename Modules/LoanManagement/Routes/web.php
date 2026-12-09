@@ -16,6 +16,7 @@ use Modules\LoanManagement\Http\Controllers\LoanImportExportController;
 use Modules\LoanManagement\Http\Controllers\LoanInstallmentListController;
 use Modules\LoanManagement\Http\Controllers\LoanLocationController;
 use Modules\LoanManagement\Http\Controllers\LoanCustomerReportController;
+use Modules\LoanManagement\Http\Controllers\LoanTelegramReportController;
 use Modules\LoanManagement\Http\Controllers\LoanPaymentController;
 use Modules\LoanManagement\Http\Controllers\LoanProductController;
 use Modules\LoanManagement\Http\Controllers\LoanRoleController;
@@ -377,6 +378,20 @@ Route::middleware(['web', 'auth', 'SetSessionData', 'language', 'timezone', 'Adm
             Route::get('/reports/customers/list/{list}', [LoanCustomerReportController::class, 'customers'])
                 ->where('list', 'new|repaid|active|closed|late|bad')->name('loan-management.reports.customers.list');
         });
+        // Telegram reports: view / manage groups and schedule / send now.
+        $tgView = 'loan.permission:loan_management.telegram_reports.view|loan_management.telegram_reports.manage|loan_management.telegram_reports.send|loan_management.setting';
+        $tgManage = 'loan.permission:loan_management.telegram_reports.manage|loan_management.setting';
+        $tgSend = 'loan.permission:loan_management.telegram_reports.send|loan_management.telegram_reports.manage|loan_management.setting';
+        Route::get('/reports/telegram', [LoanTelegramReportController::class, 'index'])->middleware($tgView)->name('loan-management.reports.telegram');
+        Route::get('/reports/telegram/logs', [LoanTelegramReportController::class, 'logs'])->middleware($tgView)->name('loan-management.reports.telegram.logs');
+        Route::get('/reports/telegram/preview', [LoanTelegramReportController::class, 'preview'])->middleware($tgView)->name('loan-management.reports.telegram.preview');
+        Route::post('/reports/telegram/groups', [LoanTelegramReportController::class, 'storeGroup'])->middleware($tgManage)->name('loan-management.reports.telegram.groups.store');
+        Route::put('/reports/telegram/groups/{id}', [LoanTelegramReportController::class, 'updateGroup'])->whereNumber('id')->middleware($tgManage)->name('loan-management.reports.telegram.groups.update');
+        Route::post('/reports/telegram/groups/{id}/toggle', [LoanTelegramReportController::class, 'toggleGroup'])->whereNumber('id')->middleware($tgManage)->name('loan-management.reports.telegram.groups.toggle');
+        Route::delete('/reports/telegram/groups/{id}', [LoanTelegramReportController::class, 'destroyGroup'])->whereNumber('id')->middleware($tgManage)->name('loan-management.reports.telegram.groups.destroy');
+        Route::post('/reports/telegram/schedules', [LoanTelegramReportController::class, 'saveSchedules'])->middleware($tgManage)->name('loan-management.reports.telegram.schedules');
+        Route::post('/reports/telegram/groups/{id}/test', [LoanTelegramReportController::class, 'testGroup'])->whereNumber('id')->middleware($tgSend)->name('loan-management.reports.telegram.groups.test');
+        Route::post('/reports/telegram/send', [LoanTelegramReportController::class, 'sendNow'])->middleware($tgSend)->name('loan-management.reports.telegram.send');
         Route::middleware('loan.permission:loan_management.blacklist.view|loan_management.view')->group(function () {
             Route::get('/blacklist/export-csv', [DashboardController::class, 'blacklistExportCsv'])->name('loan-management.blacklist.export-csv');
             Route::get('/blacklist/search-customers', [LoanCustomerController::class, 'blacklistSearchCustomers'])->name('loan-management.blacklist.search-customers');

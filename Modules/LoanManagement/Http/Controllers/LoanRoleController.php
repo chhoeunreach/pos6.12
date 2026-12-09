@@ -356,7 +356,7 @@ class LoanRoleController extends Controller
             return 'Collection';
         }
 
-        if (str_starts_with($name, 'loan_management.reports.')) {
+        if (str_starts_with($name, 'loan_management.reports.') || str_starts_with($name, 'loan_management.telegram_reports.')) {
             return 'Reports';
         }
 
@@ -389,6 +389,9 @@ class LoanRoleController extends Controller
             'loan_management.edit' => 'Edit loan management record',
             'loan_management.delete' => 'Delete loan management record',
             'loan_management.setting' => 'Manage loan settings',
+            'loan_management.telegram_reports.view' => 'View Telegram reports and send log',
+            'loan_management.telegram_reports.manage' => 'Manage Telegram report groups and schedule',
+            'loan_management.telegram_reports.send' => 'Send Telegram reports now / test a group',
         ];
 
         if (isset($labels[$name])) {

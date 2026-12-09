@@ -42,6 +42,7 @@ class LoanManagementServiceProvider extends ServiceProvider
                 TestChatSchemaCommand::class,
                 UninstallLoanManagementCommand::class,
                 FlushLoanFeedViews::class,
+                \Modules\LoanManagement\Console\SendTelegramReportsCommand::class,
             ]);
 
             $this->app->booted(function () {
@@ -53,6 +54,10 @@ class LoanManagementServiceProvider extends ServiceProvider
                     $schedule->command('loan-management:collection-automation')
                         ->dailyAt('00:30')
                         ->withoutOverlapping();
+                    // Telegram reports: each report's own time is set on the Telegram Reports page.
+                    $schedule->command('loan-management:telegram-reports')
+                        ->everyFiveMinutes()
+                        ->withoutOverlapping(30);
 
                     if (! \Module::find('Social')?->isEnabled()) {
                         $schedule->command('loan-feed:flush-views')
