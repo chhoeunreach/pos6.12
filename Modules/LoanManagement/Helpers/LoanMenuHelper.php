@@ -98,6 +98,8 @@ class LoanMenuHelper
             if (! Route::has($item['route'])) {
                 return null;
             }
+            // Search finds an item by its English or Khmer name, whatever the display language.
+            $item['search_text'] = trim($item['label'].' '.($item['km'] ?? ''));
             $item['label'] = self::navigationLabel($item);
             return $item;
         }, $items)));

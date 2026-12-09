@@ -40,7 +40,7 @@
     <div class="lm-sidebar-search">
         <i class="fa fa-search"></i>
         <input type="search" id="lmSidebarSearch" placeholder="{{ $lmText('Search menu...', 'ស្វែងរកម៉ឺនុយ...') }}" autocomplete="off">
-        <span>{{ $lmIsKhmer ? '⌘ គ' : '⌘ K' }}</span>
+        <span aria-hidden="true">Ctrl K</span>
     </div>
 
     <nav class="lm-menu" aria-label="Installment Management">
@@ -79,7 +79,7 @@
                     @if($children->isEmpty())
                         <a href="{{ $sidebarUrl($item['route'], $item['params'] ?? []) }}"
                            class="lm-menu-link {{ $isActive ? 'active' : '' }} tone-{{ $tone }}"
-                           data-lm-menu-text="{{ Str::lower($item['label']) }}"
+                           data-lm-menu-text="{{ Str::lower($item['search_text'] ?? $item['label']) }}"
                            title="{{ $item['label'] }}"
                            @if($isActive) aria-current="page" @endif
                            @if(!empty($item['target'])) target="{{ $item['target'] }}" rel="noopener" @endif>
@@ -93,7 +93,7 @@
                             @endif
                         </a>
                     @else
-                        <div class="lm-menu-group {{ $isActive ? 'open' : '' }}" data-lm-menu-text="{{ Str::lower($item['label'].' '.$children->pluck('label')->implode(' ')) }}">
+                        <div class="lm-menu-group {{ $isActive ? 'open' : '' }}" data-lm-menu-text="{{ Str::lower(($item['search_text'] ?? $item['label']).' '.$children->map(fn ($c) => $c['search_text'] ?? $c['label'])->implode(' ')) }}">
                             <button class="lm-menu-link lm-menu-toggle {{ $isActive ? 'active' : '' }} tone-{{ $tone }}" type="button" title="{{ $item['label'] }}">
                                 <i class="{{ $item['icon'] }} lm-menu-icon"></i>
                                 <span class="lm-menu-label">{{ $item['label'] }}</span>

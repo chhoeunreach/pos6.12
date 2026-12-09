@@ -162,6 +162,16 @@
                 });
             }
 
+            // Ctrl+K (Cmd+K on Mac) jumps to the menu search, as the hint in the box says.
+            document.addEventListener('keydown', function (event) {
+                if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey
+                    && (event.key === 'k' || event.key === 'K' || event.code === 'KeyK')) {
+                    event.preventDefault();
+                    sidebarSearch.focus();
+                    sidebarSearch.select();
+                }
+            });
+
             // Debounce filtering for smoother typing on older devices
             sidebarSearch.addEventListener('input', function () {
                 if (searchTimer) {
