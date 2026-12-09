@@ -22,7 +22,7 @@ class LoanNotificationService
         ?string $deviceId = null,
         string $platform = 'android'
     ): LoanDeviceToken {
-        return LoanDeviceToken::query()->updateOrCreate(
+        $token = LoanDeviceToken::query()->updateOrCreate(
             [
                 'user_type' => $userType,
                 'user_id' => $userId,
@@ -36,6 +36,16 @@ class LoanNotificationService
                 'last_used_at' => now(),
             ]
         );
+
+        // A phone has one FCM token: when another person logs in on it, the
+        // previous owner must stop receiving pushes there. Done after saving,
+        // so a race can only leave the phone silent, never on two accounts.
+        LoanDeviceToken::query()
+            ->where('fcm_token', $fcmToken)
+            ->where('id', '!=', $token->id)
+            ->update(['is_active' => false]);
+
+        return $token;
     }
 
     public function deactivateToken(string $userType, int $userId, ?string $fcmToken = null): void

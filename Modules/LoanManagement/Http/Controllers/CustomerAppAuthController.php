@@ -138,6 +138,16 @@ class CustomerAppAuthController extends Controller
     {
         app(MobileDeviceSessionService::class)->revokeByRequest($request);
         $user = auth('customer_loan_api')->user();
+        $fcmToken = $request->input('fcm_token');
+        $fcmToken = is_string($fcmToken) ? trim($fcmToken) : '';
+        if ($user && $fcmToken !== '') {
+            try {
+                app(\Modules\LoanManagement\Services\LoanNotificationService::class)
+                    ->deactivateToken('customer', (int) $user->id, $fcmToken);
+            } catch (\Throwable $e) {
+                // Push tables may not be installed yet; logout must still succeed.
+            }
+        }
         if ($user && method_exists($user, 'token') && $user->token()) {
             $user->token()->revoke();
         } elseif ($user && method_exists($user, 'currentAccessToken') && $user->currentAccessToken()) {

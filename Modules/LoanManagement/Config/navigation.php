@@ -43,10 +43,10 @@ return [
             ['label' => 'Blacklist', 'km' => 'បញ្ជីខ្មៅ', 'icon' => 'fa fa-user-times', 'route' => 'loan-management.blacklist.index', 'active_routes' => ['loan-management.blacklist.*'], 'can' => 'loan_management.blacklist.view|loan_management.view'],
         ]],
         ['key' => 'communication', 'label' => 'Communication', 'km' => 'ទំនាក់ទំនង', 'items' => [
-            ['label' => 'Telegram Chats', 'km' => 'ការជជែក', 'icon' => 'fa fa-comments', 'route' => 'loan-management.chat.index', 'active_routes' => ['loan-management.chat.*'], 'badge_key' => 'unread_chat', 'can' => 'loan_management.chat.view'],
+            ['label' => 'Live Chats', 'km' => 'ជជែកផ្ទាល់', 'icon' => 'fa fa-comments-o', 'route' => 'loan-management.live-chat', 'active_routes' => ['loan-management.live-chat*'], 'badge_key' => 'unread_chat', 'can' => 'loan_management.chat.view'],
+            ['label' => 'Telegram Chats', 'km' => 'ការជជែក', 'icon' => 'fa fa-comments', 'route' => 'loan-management.chat.index', 'active_routes' => ['loan-management.chat.*'], 'can' => 'loan_management.chat.view', 'optional' => true],
             ['label' => 'Notifications', 'km' => 'ការជូនដំណឹង', 'icon' => 'fa fa-bell-o', 'route' => 'loan-management.communication.page', 'params' => ['page' => 'notifications'], 'can' => 'loan_management.collection.view|loan_management.view'],
             ['label' => 'SMS & Telegram Logs', 'km' => 'កំណត់ហេតុ SMS និង Telegram', 'icon' => 'fa fa-history', 'route' => 'loan-management.communication.page', 'params' => ['page' => 'sms-telegram-logs'], 'can' => 'loan_management.collection.view|loan_management.view'],
-            ['label' => 'Live Chats', 'km' => 'ជជែកផ្ទាល់', 'icon' => 'fa fa-comments-o', 'route' => 'loan-management.live-chat', 'active_routes' => ['loan-management.live-chat*'], 'can' => 'loan_management.chat.view', 'optional' => true],
             ['label' => 'Voice Calls', 'km' => 'ការហៅទូរស័ព្ទ', 'icon' => 'fa fa-phone', 'route' => 'loan-management.communication.page', 'params' => ['page' => 'voice-calls'], 'can' => 'loan_management.collection.view|loan_management.view', 'optional' => true],
             ['label' => 'Customer GPS Tracking', 'km' => 'តាមដានទីតាំងអតិថិជន', 'icon' => 'fa fa-map-marker', 'route' => 'loan-management.gps.index', 'active_routes' => ['loan-management.gps.*', 'loan-management.customer-tracking*'], 'can' => 'loan_management.gps.view|loan_management.customer_gps.manage', 'optional' => true],
         ]],

@@ -588,22 +588,7 @@ class LoanDashboardService
 
     protected function unreadChatCount(): int
     {
-        if ($this->tableExists('loan_telegram_chat_threads')
-            && $this->columnExists('loan_telegram_chat_threads', 'unread_staff_count')) {
-            return (int) DB::connection($this->connection)->table('loan_telegram_chat_threads')
-                ->where('unread_staff_count', '>', 0)
-                ->count();
-        }
-
-        if ($this->tableExists('loan_chat_messages')) {
-            return (int) DB::connection($this->connection)->table('loan_chat_messages')
-                ->where(function ($q) {
-                    $q->whereNull('is_read')->orWhere('is_read', 0);
-                })
-                ->count();
-        }
-
-        return 0;
+        return (int) app(LoanSidebarBadgeService::class)->unreadChatCount();
     }
 
     protected function countAllInstallments(): int

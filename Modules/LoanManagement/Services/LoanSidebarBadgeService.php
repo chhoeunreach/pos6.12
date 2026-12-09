@@ -32,6 +32,19 @@ class LoanSidebarBadgeService
 
     public function unreadChatCount(): int
     {
+        // Customer-app live chat is the staff inbox; Telegram is only a fallback.
+        if ($this->hasTable('loan_chat_threads')
+            && $this->hasColumn('loan_chat_threads', 'unread_staff_count')) {
+            $query = DB::connection($this->connection)
+                ->table('loan_chat_threads')
+                ->where('unread_staff_count', '>', 0);
+            if ($this->hasColumn('loan_chat_threads', 'deleted_at')) {
+                $query->whereNull('deleted_at');
+            }
+
+            return (int) $query->count();
+        }
+
         if ($this->hasTable('loan_telegram_chat_threads')
             && $this->hasColumn('loan_telegram_chat_threads', 'unread_staff_count')) {
             return (int) DB::connection($this->connection)

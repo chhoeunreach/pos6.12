@@ -29,7 +29,7 @@
         ? ($systemHealth['has_critical_errors'] ? 'danger' : 'warning')
         : 'success';
     $dashboardActions = [
-        ['label' => $lmText('Telegram Chats', 'ជជែក Telegram'), 'icon' => 'fa fa-comments', 'tone' => 'primary', 'url' => route('loan-management.chat.index')],
+        ['label' => $lmText('Live Chats', 'ជជែកផ្ទាល់'), 'icon' => 'fa fa-comments', 'tone' => 'primary', 'url' => route('loan-management.live-chat')],
         ['label' => $lmText('Collect Payment', 'ប្រមូលប្រាក់បង់'), 'icon' => 'fa fa-money', 'tone' => 'success', 'url' => route('loan-management.operations.page', ['page' => 'due-today'])],
         ['label' => $lmText('Customers', 'អតិថិជន'), 'icon' => 'fa fa-users', 'tone' => 'info', 'url' => route('loan-management.customers.index')],
         ['label' => $lmText('Reports', 'របាយការណ៍'), 'icon' => 'fa fa-line-chart', 'tone' => 'neutral', 'url' => route('loan-management.reports.index')],
@@ -209,8 +209,8 @@
                         <div class="lm-chat-card__actions">
                             <span class="lm-chat-card__icon" aria-hidden="true"><i class="fa fa-ellipsis-h"></i></span>
                             <span class="lm-chat-card__icon" aria-hidden="true"><i class="fa fa-expand"></i></span>
-                            @if(Route::has('loan-management.chat.index'))
-                                <a href="{{ route('loan-management.chat.index') }}" class="lm-chat-card__icon" title="{{ $lmText('Open Messenger style inbox', 'បើកប្រអប់សារ Messenger') }}">
+                            @if(Route::has('loan-management.live-chat'))
+                                <a href="{{ route('loan-management.live-chat') }}" class="lm-chat-card__icon" title="{{ $lmText('Open Messenger style inbox', 'បើកប្រអប់សារ Messenger') }}">
                                     <i class="fa fa-pencil-square-o"></i>
                                 </a>
                             @else
@@ -259,9 +259,9 @@
                         @if(!empty($recentChats))
                             @foreach($recentChats as $chat)
                                 @php
-                                    $chatUrl = Route::has('loan-management.chat.detail')
-                                        ? route('loan-management.chat.detail', $chat['id'])
-                                        : (Route::has('loan-management.chat.index') ? route('loan-management.chat.index') : '#');
+                                    $chatUrl = Route::has('loan-management.live-chat.detail')
+                                        ? route('loan-management.live-chat.detail', $chat['id'])
+                                        : (Route::has('loan-management.live-chat') ? route('loan-management.live-chat') : '#');
                                     $chatName = trim((string) ($chat['display_name'] ?? 'Customer Chat'));
                                     $avatarSeed = mb_substr($chatName !== '' ? $chatName : 'C', 0, 1);
                                     $previewText = trim((string) ($chat['last_message'] ?: ($chat['display_subtitle'] ?: $lmText('Open the conversation to continue the follow-up.', 'បើកការសន្ទនាដើម្បីបន្តការតាមដាន។'))));
