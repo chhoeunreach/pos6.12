@@ -455,12 +455,86 @@ class LoanInstallmentListController extends Controller
             return null;
         }
 
-        $mime = function_exists('mime_content_type') ? mime_content_type($path) : null;
+        // Serve a cached, downscaled copy so large uploaded images (e.g. a
+        // 800x1150 payment QR weighing ~750KB) do not bloat the print page.
+        $source = $this->optimizedImagePath($path) ?: $path;
+
+        $mime = function_exists('mime_content_type') ? mime_content_type($source) : null;
         if (empty($mime) || ! Str::startsWith($mime, 'image/')) {
-            $mime = 'image/'.strtolower(pathinfo($path, PATHINFO_EXTENSION) ?: 'jpeg');
+            $mime = 'image/'.strtolower(pathinfo($source, PATHINFO_EXTENSION) ?: 'jpeg');
         }
 
-        return 'data:'.$mime.';base64,'.base64_encode((string) file_get_contents($path));
+        return 'data:'.$mime.';base64,'.base64_encode((string) file_get_contents($source));
+    }
+
+    /**
+     * Build (once) and cache a print-friendly copy of an image.
+     * Images are capped at 600px and re-encoded as JPEG, which keeps the
+     * embedded base64 payload small. Small/already-optimised files are
+     * returned untouched. Returns null when it cannot process the file.
+     */
+    protected function optimizedImagePath(string $path): ?string
+    {
+        if (! function_exists('imagecreatefromstring') || ! function_exists('imagejpeg')) {
+            return null;
+        }
+
+        $info = @getimagesize($path);
+        if (empty($info[0]) || empty($info[1])) {
+            return null;
+        }
+
+        $width = (int) $info[0];
+        $height = (int) $info[1];
+        $bytes = (int) @filesize($path);
+        $maxDimension = 600;
+
+        // Leave small, already-light images as-is.
+        if ($bytes > 0 && $bytes <= 51200 && $width <= $maxDimension && $height <= $maxDimension) {
+            return null;
+        }
+
+        $cacheDir = storage_path('app/loan-print-image-cache');
+        if (! is_dir($cacheDir) && ! @mkdir($cacheDir, 0775, true) && ! is_dir($cacheDir)) {
+            return null;
+        }
+
+        $cacheKey = md5($path.'|'.@filemtime($path).'|'.$bytes.'|'.$maxDimension);
+        $cachePath = $cacheDir.'/'.$cacheKey.'.jpg';
+        if (is_file($cachePath) && (int) @filesize($cachePath) > 0) {
+            return (int) @filesize($cachePath) < $bytes ? $cachePath : null;
+        }
+
+        $image = @imagecreatefromstring((string) file_get_contents($path));
+        if (! $image) {
+            return null;
+        }
+
+        $scale = min(1, $maxDimension / max($width, $height));
+        $newWidth = max(1, (int) round($width * $scale));
+        $newHeight = max(1, (int) round($height * $scale));
+
+        $canvas = imagecreatetruecolor($newWidth, $newHeight);
+        $white = imagecolorallocate($canvas, 255, 255, 255);
+        imagefilledrectangle($canvas, 0, 0, $newWidth, $newHeight, $white);
+        imagecopyresampled($canvas, $image, 0, 0, 0, 0, $newWidth, $newHeight, $width, $height);
+
+        $ok = @imagejpeg($canvas, $cachePath, 86);
+        imagedestroy($image);
+        imagedestroy($canvas);
+
+        if (! $ok || ! is_file($cachePath) || (int) @filesize($cachePath) <= 0) {
+            return null;
+        }
+
+        // Only use the re-encoded copy when it actually saves bytes.
+        if ((int) @filesize($cachePath) >= $bytes) {
+            @unlink($cachePath);
+
+            return null;
+        }
+
+        return $cachePath;
     }
 
     protected function firstExistingPublicAsset(array $paths): ?string
