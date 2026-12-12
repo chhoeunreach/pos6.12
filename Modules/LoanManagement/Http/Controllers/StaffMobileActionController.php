@@ -44,8 +44,9 @@ class StaffMobileActionController extends Controller
         ]);
 
         $result = DB::connection($this->conn)->transaction(function () use ($data) {
-            $loan = DB::connection($this->conn)->table('loans')->where('id', $data['loan_id'])->first();
-            if (! $loan) {
+            // Lock the loan so two collectors posting at once cannot overwrite each other's schedule updates.
+            $loan = DB::connection($this->conn)->table('loans')->where('id', $data['loan_id'])->lockForUpdate()->first();
+            if (! $loan || ! empty($loan->deleted_at)) {
                 throw new \RuntimeException('Loan not found');
             }
 
