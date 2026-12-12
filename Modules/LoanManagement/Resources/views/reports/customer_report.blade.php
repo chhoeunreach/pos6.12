@@ -187,6 +187,47 @@
     .lcr-range-native { display:flex; align-items:stretch; }
     .lcr-range-native .form-control { width:145px; }
     .lcr-range-native > span { display:flex; align-items:center; padding:0 8px; color:#94a3b8; border-top:1px solid #cbd5e1; border-bottom:1px solid #cbd5e1; background:#f8fafc; }
+    .lcr-input--range .form-control::selection { background:transparent; }
+    /* Date range popup (daterangepicker is placed in <body>, so these rules are scoped by .lcr-drp) */
+    .daterangepicker.lcr-drp { border:1px solid #e2e8f0; border-radius:14px; box-shadow:0 24px 48px -12px rgba(15,23,42,.28), 0 0 0 1px rgba(15,23,42,.02); padding:0; margin-top:8px; overflow:hidden; font-family:inherit; }
+    .daterangepicker.lcr-drp:before, .daterangepicker.lcr-drp:after { display:none; }
+    .lcr-drp .ranges { background:#f8fafc; border-right:1px solid #e2e8f0; margin:0; padding:10px 0; align-self:stretch; }
+    .lcr-drp .ranges ul { width:178px; }
+    .lcr-drp .ranges li { font-size:12.5px; font-weight:600; color:#334155; padding:7px 12px; margin:1px 10px; border-radius:8px; transition:background .15s, color .15s; }
+    .lcr-drp .ranges li:hover { background:#eef2f7; color:#0f172a; }
+    .lcr-drp .ranges li.active { background:var(--lm-primary, #2563eb); color:#fff; box-shadow:0 4px 10px rgba(var(--lm-primary-rgb, 37,99,235), .25); }
+    .lcr-drp-hint { margin:10px 12px 0; padding:10px 2px 0; border-top:1px dashed #cbd5e1; font-size:11.5px; line-height:1.5; color:#64748b; width:178px; white-space:normal; }
+    .lcr-drp .drp-calendar { padding:14px 14px 10px; max-width:none; }
+    .lcr-drp .drp-calendar.left { border-left:0; }
+    .lcr-drp .drp-calendar.right { border-left:1px solid #f1f5f9; }
+    .lcr-drp .calendar-table { border:0; background:transparent; }
+    .lcr-drp .calendar-table table { border-collapse:separate; border-spacing:0 3px; }
+    .lcr-drp .calendar-table th, .lcr-drp .calendar-table td { min-width:34px; width:34px; height:32px; line-height:30px; font-size:12.5px; border:0; }
+    .lcr-drp .calendar-table thead tr:nth-child(2) th { font-size:11px; font-weight:700; color:#94a3b8; text-transform:uppercase; }
+    .lcr-drp .calendar-table td { color:#0f172a; font-weight:500; border-radius:8px; }
+    .lcr-drp td.available:hover, .lcr-drp th.available:hover { background:#f1f5f9; color:#0f172a; }
+    .lcr-drp td.off, .lcr-drp td.off.in-range, .lcr-drp td.off.start-date, .lcr-drp td.off.end-date { background:transparent; color:#cbd5e1; }
+    .lcr-drp td.in-range { background:rgba(var(--lm-primary-rgb, 37,99,235), .10); color:#0f172a; border-radius:0; }
+    .lcr-drp td.active, .lcr-drp td.active:hover { background:var(--lm-primary, #2563eb); color:#fff; font-weight:700; }
+    .lcr-drp td.start-date { border-radius:8px 0 0 8px; } .lcr-drp td.end-date { border-radius:0 8px 8px 0; } .lcr-drp td.start-date.end-date { border-radius:8px; }
+    .lcr-drp td.today:not(.active) { box-shadow:inset 0 0 0 1px var(--lm-primary, #2563eb); }
+    .lcr-drp th.prev, .lcr-drp th.next { border-radius:8px; color:#475569; }
+    .lcr-drp th.prev span, .lcr-drp th.next span { border-color:#475569; }
+    .lcr-drp th.month { padding:0 0 6px; }
+    .lcr-drp select.monthselect, .lcr-drp select.yearselect {
+        height:30px; padding:0 6px; font-size:12.5px; font-weight:700; color:#0f172a !important; background:#fff !important;
+        border:1px solid #cbd5e1; border-radius:8px; cursor:pointer; box-shadow:none;
+    }
+    .lcr-drp select.monthselect { width:58%; margin-right:2%; } .lcr-drp select.yearselect { width:38%; }
+    .lcr-drp select.monthselect:focus, .lcr-drp select.yearselect:focus { outline:none; border-color:var(--lm-primary, #2563eb); }
+    .lcr-drp .drp-buttons { background:#f8fafc; border-top:1px solid #e2e8f0; padding:10px 14px; display:flex !important; align-items:center; justify-content:flex-end; gap:8px; }
+    .lcr-drp .drp-selected { font-size:12.5px; font-weight:700; color:#334155; padding-right:6px; margin-right:auto; }
+    .lcr-drp .drp-buttons .btn { height:34px; border-radius:8px; font-size:12.5px; font-weight:700; padding:0 16px; margin-left:0; }
+    .lcr-drp .drp-buttons .cancelBtn { background:#fff; border:1px solid #cbd5e1; color:#475569; }
+    .lcr-drp .drp-buttons .cancelBtn:hover { background:#f1f5f9; color:#0f172a; }
+    .lcr-drp .drp-buttons .applyBtn { border:none; color:#fff; background:linear-gradient(135deg, var(--lm-primary, #2563eb), var(--lm-primary-dark, var(--lm-primary, #1d4ed8))); box-shadow:0 4px 12px rgba(var(--lm-primary-rgb, 37,99,235), .3); }
+    .lcr-drp .drp-buttons .applyBtn:hover { filter:brightness(1.05); }
+    @media (max-width:767px) { .lcr-drp .ranges { border-right:0; border-bottom:1px solid #e2e8f0; } .lcr-drp .ranges ul { width:100%; } }
     /* "Showing" summary: stays visible when the panel is collapsed */
     .lcr-filter__foot { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; padding:10px 20px; border-top:1px solid #f1f5f9; font-size:12.5px; color:#64748b; }
     .lcr-filter.collapsed .lcr-filter__foot { border-top:1px solid #e2e8f0; }
@@ -808,8 +849,14 @@
                 showDropdowns: true,
                 linkedCalendars: false,
                 alwaysShowCalendars: true,
+                // Both calendars are always open, so a "Custom range" item would do nothing:
+                // staff pick a ready-made range on the left or click a start and an end day.
+                showCustomRangeLabel: false,
                 autoUpdateInput: false,
-                opens: 'left',
+                opens: 'right',
+                buttonClasses: 'btn',
+                applyButtonClasses: 'applyBtn',
+                cancelClass: 'cancelBtn',
                 locale: {
                     format: fmt,
                     separator: ' → ',
@@ -819,6 +866,19 @@
                     firstDay: 1
                 }
             });
+            var drp = $picker.data('daterangepicker');
+            if (drp && drp.container) {
+                drp.container.addClass('lcr-drp');
+                // The library never clears the old highlight, so "Last month" stayed lit after picking 10-20.
+                var chooseLabel = drp.calculateChosenLabel;
+                drp.calculateChosenLabel = function () {
+                    this.container.find('.ranges li').removeClass('active');
+                    return chooseLabel.apply(this, arguments);
+                };
+                drp.container.find('.ranges').append(
+                    jQuery('<p class="lcr-drp-hint"></p>').text(@json($text('Or click a start day, then an end day on the calendar.', 'ឬចុចថ្ងៃចាប់ផ្តើម រួចចុចថ្ងៃបញ្ចប់ នៅលើប្រតិទិន។')))
+                );
+            }
             $picker.on('apply.daterangepicker', function (event, picker) {
                 show(picker.startDate, picker.endDate);
                 periodInput.value = 'custom';
