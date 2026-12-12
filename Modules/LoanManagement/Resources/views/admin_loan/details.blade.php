@@ -346,6 +346,9 @@
                 <div class="meta">
                     {{ $text('Showing full loan data from Admin Installment table', 'បង្ហាញទិន្នន័យកម្ចីពេញពីតារាងរដ្ឋបាលកម្ចីរំលស់') }}
                     · {{ number_format($loans->count()) }} {{ $text('records', 'ជួរ') }}
+                    @if(($total ?? 0) > $loans->count())
+                        <strong style="color:#b45309">· {{ $text('showing the newest '.number_format($loans->count()).' of '.number_format($total).'. Choose a month to see the rest.', 'បង្ហាញ '.number_format($loans->count()).' ថ្មីបំផុត ក្នុងចំណោម '.number_format($total).'។ សូមជ្រើសខែ ដើម្បីមើលផ្សេងទៀត។') }}</strong>
+                    @endif
                 </div>
             </div>
             <div class="actions">
