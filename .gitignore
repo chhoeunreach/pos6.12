@@ -74,6 +74,7 @@
 /storage/backup_*/
 /storage/diag_*.php
 /storage/app/temp/mpdf/
+/storage/app/loan-image-cache/
 
 # OS and editor files
 .DS_Store

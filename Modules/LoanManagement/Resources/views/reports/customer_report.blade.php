@@ -12,8 +12,43 @@
         'weekly' => $text('Weekly', 'ប្រចាំសប្តាហ៍'),
         'monthly' => $text('Monthly', 'ប្រចាំខែ'),
         'yearly' => $text('Yearly', 'ប្រចាំឆ្នាំ'),
-        'custom' => $text('Custom', 'កំណត់ខ្លួនឯង'),
     ];
+    $isRange = $filters['period'] === 'custom';
+    $rangeDays = $range['from']->diffInDays($range['to']) + 1;
+    // Previous / next period (or a range of the same length) for the arrow buttons.
+    $shift = function (int $dir) use ($filters, $range, $rangeDays, $branch) {
+        $from = $range['from']->copy();
+        $q = ['period' => $filters['period'], 'branch' => $branch];
+        switch ($filters['period']) {
+            case 'weekly': $q['date'] = $from->addWeeks($dir)->toDateString(); break;
+            case 'monthly': $q['date'] = $from->addMonthsNoOverflow($dir)->format('Y-m'); break;
+            case 'yearly': $q['date'] = $from->addYears($dir)->format('Y'); break;
+            case 'custom':
+                $to = $range['to']->copy();
+                if ($from->day === 1 && $to->isSameDay($to->copy()->endOfMonth())) {
+                    // Whole months (e.g. Nov, or Jan–Mar): move by the same number of months.
+                    $months = ($to->year - $from->year) * 12 + $to->month - $from->month + 1;
+                    $q['from'] = $from->addMonthsNoOverflow($dir * $months)->toDateString();
+                    $q['to'] = $from->copy()->addMonthsNoOverflow($months - 1)->endOfMonth()->toDateString();
+                } else {
+                    $q['from'] = $from->addDays($dir * $rangeDays)->toDateString();
+                    $q['to'] = $to->addDays($dir * $rangeDays)->toDateString();
+                }
+                break;
+            default: $q['date'] = $from->addDays($dir)->toDateString();
+        }
+
+        return route('loan-management.reports.customers', array_filter($q, fn ($v) => $v !== null && $v !== ''));
+    };
+    $prevUrl = $shift(-1);
+    $nextUrl = $range['to']->lt(\Carbon\Carbon::today()) ? $shift(1) : null;
+    $dateLabels = [
+        'date' => $text('Date', 'កាលបរិច្ឆេទ'),
+        'weekly' => $text('Any day in the week', 'ថ្ងៃណាមួយក្នុងសប្តាហ៍'),
+        'monthly' => $text('Month', 'ខែ'),
+        'yearly' => $text('Year', 'ឆ្នាំ'),
+    ];
+    $periodTitle = $isRange ? $text('Date range', 'ចន្លោះកាលបរិច្ឆេទ') : ($periods[$range['period']] ?? '');
     $lists = [
         'new' => $text('New loan customers', 'ភ្ញៀវរំលស់ថ្មី'),
         'repaid' => $text('Repaying customers', 'ភ្ញៀវសងប្រាក់'),
@@ -96,6 +131,19 @@
     .lcr-filters label { display:block; font-size:12px; color:#475569; margin-bottom:4px; }
     .lcr-filters .form-control { min-width:150px; }
     .lcr-periods .btn { min-width:84px; }
+    .lcr-filters [hidden] { display:none !important; }
+    .lcr-mode { display:inline-flex; background:#f1f5f9; border:1px solid #e2e8f0; border-radius:6px; padding:2px; }
+    .lcr-mode button { border:0; background:transparent; color:#475569; font-size:12px; font-weight:600; padding:5px 12px; border-radius:4px; line-height:1.5; }
+    .lcr-mode button.on { background:#fff; color:#1d4ed8; box-shadow:0 1px 2px rgba(15,23,42,.12); }
+    .lcr-mode button:focus-visible { outline:2px solid #2563eb; outline-offset:1px; }
+    .lcr-range-native { display:flex; align-items:center; gap:6px; }
+    .lcr-range-native .form-control { min-width:140px; }
+    .lcr-range-native span { color:#94a3b8; }
+    .lcr-range-picker { position:relative; }
+    .lcr-range-picker .form-control { min-width:250px; padding-left:28px; padding-right:24px; background:#fff; cursor:pointer; }
+    .lcr-range-picker .fa-calendar { position:absolute; left:10px; top:50%; transform:translateY(-50%); color:#64748b; pointer-events:none; }
+    .lcr-range-picker .fa-caret-down { position:absolute; right:10px; top:50%; transform:translateY(-50%); color:#64748b; pointer-events:none; }
+    .lcr-actions { display:flex; gap:8px; align-items:center; margin-left:auto; }
     .lcr-cards { display:grid; grid-template-columns:repeat(6, minmax(0, 1fr)); gap:10px; margin-bottom:14px; }
     .lcr-card { background:#fff; border:1px solid #e2e8f0; border-left:4px solid #94a3b8; border-radius:8px; padding:12px; min-width:0; cursor:pointer; text-align:left; width:100%; }
     .lcr-card:hover, .lcr-card:focus { box-shadow:0 2px 8px rgba(15,23,42,.08); outline:none; }
@@ -141,8 +189,8 @@
     <div>
         <h1><i class="fa fa-users" aria-hidden="true"></i> {{ $text('Customer Report by Branch', 'របាយការណ៍ភ្ញៀវតាមសាខា') }}</h1>
         <div class="lcr-sub">
-            {{ $periods[$range['period']] ?? '' }}: <strong>{{ $range['label'] }}</strong>
-            ({{ $range['from']->toDateString() }} → {{ $range['to']->toDateString() }})
+            {{ $periodTitle }}: <strong>{{ $range['label'] }}</strong>
+            @if($rangeDays > 1) ({{ $num($rangeDays) }} {{ $text('days', 'ថ្ងៃ') }}) @endif
             · {{ $text('Balances as of', 'សមតុល្យគិតត្រឹម') }} <strong>{{ $range['as_of']->toDateString() }}</strong>
         </div>
     </div>
@@ -154,6 +202,19 @@
 <form method="GET" action="{{ route('loan-management.reports.customers') }}" class="lcr-filters" id="lcrFilters">
     <input type="hidden" name="period" id="lcrPeriod" value="{{ $filters['period'] }}">
     <div>
+        <label>{{ $text('Report by', 'បង្ហាញតាម') }}</label>
+        <div class="lcr-mode" role="tablist" aria-label="{{ $text('Report by', 'បង្ហាញតាម') }}">
+            <button type="button" role="tab" data-lcr-mode="period" aria-selected="{{ $isRange ? 'false' : 'true' }}" class="{{ $isRange ? '' : 'on' }}">
+                <i class="fa fa-calendar-o" aria-hidden="true"></i> {{ $text('Period', 'រយៈពេល') }}
+            </button>
+            <button type="button" role="tab" data-lcr-mode="range" aria-selected="{{ $isRange ? 'true' : 'false' }}" class="{{ $isRange ? 'on' : '' }}">
+                <i class="fa fa-calendar" aria-hidden="true"></i> {{ $text('Date range', 'ចន្លោះកាលបរិច្ឆេទ') }}
+            </button>
+        </div>
+    </div>
+
+    {{-- Period mode: a day, week, month or year --}}
+    <div class="lcr-when-period" @if($isRange) hidden @endif>
         <label>{{ $text('Period', 'រយៈពេល') }}</label>
         <div class="btn-group lcr-periods" role="group" aria-label="{{ $text('Period', 'រយៈពេល') }}">
             @foreach($periods as $key => $label)
@@ -161,19 +222,28 @@
             @endforeach
         </div>
     </div>
-    <div class="lcr-single" @if($filters['period'] === 'custom') style="display:none" @endif>
-        <label for="lcrDate">{{ $text('Date', 'កាលបរិច្ឆេទ') }}</label>
+    <div class="lcr-when-period" @if($isRange) hidden @endif>
+        <label for="lcrDate" id="lcrDateLabel">{{ $dateLabels[$filters['period']] ?? $dateLabels['date'] }}</label>
         <input id="lcrDate" name="date" class="form-control input-sm" type="{{ $dateInput }}" value="{{ $dateValue }}"
-               @if($dateInput === 'number') min="2000" max="2100" step="1" @endif @if($filters['period'] === 'custom') disabled @endif>
+               @if($dateInput === 'number') min="2000" max="2100" step="1" @endif @if($isRange) disabled @endif>
     </div>
-    <div class="lcr-range" @if($filters['period'] !== 'custom') style="display:none" @endif>
-        <label for="lcrFrom">{{ $text('From', 'ពី') }}</label>
-        <input id="lcrFrom" name="from" type="date" class="form-control input-sm" value="{{ $filters['from'] }}" @if($filters['period'] !== 'custom') disabled @endif>
+
+    {{-- Date range mode: from - to --}}
+    <div class="lcr-when-range" @if(! $isRange) hidden @endif>
+        <label for="lcrRangePicker">{{ $text('Date range', 'ចន្លោះកាលបរិច្ឆេទ') }}</label>
+        <div class="lcr-range-picker" hidden>
+            <i class="fa fa-calendar" aria-hidden="true"></i>
+            <input id="lcrRangePicker" type="text" class="form-control input-sm" readonly autocomplete="off"
+                   placeholder="{{ $text('Choose dates', 'ជ្រើសរើសកាលបរិច្ឆេទ') }}">
+            <i class="fa fa-caret-down" aria-hidden="true"></i>
+        </div>
+        <div class="lcr-range-native">
+            <input id="lcrFrom" name="from" type="date" class="form-control input-sm" value="{{ $filters['from'] }}" aria-label="{{ $text('From', 'ពី') }}" @if(! $isRange) disabled @endif>
+            <span>→</span>
+            <input id="lcrTo" name="to" type="date" class="form-control input-sm" value="{{ $filters['to'] }}" aria-label="{{ $text('To', 'ដល់') }}" @if(! $isRange) disabled @endif>
+        </div>
     </div>
-    <div class="lcr-range" @if($filters['period'] !== 'custom') style="display:none" @endif>
-        <label for="lcrTo">{{ $text('To', 'ដល់') }}</label>
-        <input id="lcrTo" name="to" type="date" class="form-control input-sm" value="{{ $filters['to'] }}" @if($filters['period'] !== 'custom') disabled @endif>
-    </div>
+
     <div>
         <label for="lcrBranch">{{ $text('Branch', 'សាខា') }}</label>
         <select id="lcrBranch" name="branch" class="form-control input-sm">
@@ -185,8 +255,16 @@
             @endforeach
         </select>
     </div>
-    <div>
+    <div class="lcr-actions">
         <button type="submit" class="btn btn-primary btn-sm"><i class="fa fa-search" aria-hidden="true"></i> {{ $text('Show', 'បង្ហាញ') }}</button>
+        <div class="btn-group" role="group" aria-label="{{ $text('Move period', 'ប្តូររយៈពេល') }}">
+            <a href="{{ $prevUrl }}" class="btn btn-default btn-sm" title="{{ $isRange ? $text('Previous '.$rangeDays.' days', $rangeDays.' ថ្ងៃមុន') : $text('Previous', 'មុន') }}"><i class="fa fa-chevron-left" aria-hidden="true"></i><span class="sr-only">{{ $text('Previous', 'មុន') }}</span></a>
+            @if($nextUrl)
+                <a href="{{ $nextUrl }}" class="btn btn-default btn-sm" title="{{ $isRange ? $text('Next '.$rangeDays.' days', $rangeDays.' ថ្ងៃបន្ទាប់') : $text('Next', 'បន្ទាប់') }}"><i class="fa fa-chevron-right" aria-hidden="true"></i><span class="sr-only">{{ $text('Next', 'បន្ទាប់') }}</span></a>
+            @else
+                <span class="btn btn-default btn-sm disabled" aria-disabled="true"><i class="fa fa-chevron-right" aria-hidden="true"></i></span>
+            @endif
+        </div>
     </div>
 </form>
 
@@ -543,40 +621,122 @@
         timer = setTimeout(function () { state.q = search.value.trim(); load(1); }, 350);
     });
 
-    // Period buttons: switch the date input to match (day, month, year or a from/to range).
+    // Filters: "Period" (a day, week, month or year) or "Date range" (from - to).
     var form = document.getElementById('lcrFilters');
     var periodInput = document.getElementById('lcrPeriod');
     var dateInput = document.getElementById('lcrDate');
+    var dateLabel = document.getElementById('lcrDateLabel');
+    var fromInput = document.getElementById('lcrFrom');
+    var toInput = document.getElementById('lcrTo');
+    var filterText = @json($dateLabels);
+    var lastPeriod = periodInput.value === 'custom' ? 'monthly' : periodInput.value;
     var today = new Date();
     function pad(n) { return (n < 10 ? '0' : '') + n; }
-    Array.prototype.forEach.call(form.querySelectorAll('[data-lcr-period]'), function (b) {
-        b.addEventListener('click', function () {
-            var p = b.getAttribute('data-lcr-period');
-            var current = dateInput.value || '';
-            var y = current.slice(0, 4) || String(today.getFullYear());
-            periodInput.value = p;
-            Array.prototype.forEach.call(form.querySelectorAll('[data-lcr-period]'), function (o) {
-                var on = o === b;
-                o.className = 'btn btn-sm ' + (on ? 'btn-primary' : 'btn-default');
-                o.setAttribute('aria-pressed', on ? 'true' : 'false');
-            });
-            var custom = p === 'custom';
-            Array.prototype.forEach.call(form.querySelectorAll('.lcr-range'), function (el) {
-                el.style.display = custom ? '' : 'none';
-                el.querySelector('input').disabled = !custom;
-            });
-            form.querySelector('.lcr-single').style.display = custom ? 'none' : '';
-            dateInput.disabled = custom;
-            if (custom) { return; }
-            var full = /^\d{4}-\d{2}-\d{2}$/.test(current) ? current
-                : /^\d{4}-\d{2}$/.test(current) ? current + '-01'
-                : y + '-' + pad(today.getMonth() + 1) + '-' + pad(today.getDate());
-            dateInput.removeAttribute('min'); dateInput.removeAttribute('max'); dateInput.removeAttribute('step');
-            if (p === 'monthly') { dateInput.type = 'month'; dateInput.value = full.slice(0, 7); }
-            else if (p === 'yearly') { dateInput.type = 'number'; dateInput.min = '2000'; dateInput.max = '2100'; dateInput.step = '1'; dateInput.value = full.slice(0, 4); }
-            else { dateInput.type = 'date'; dateInput.value = full; }
+    function each(selector, fn) { Array.prototype.forEach.call(form.querySelectorAll(selector), fn); }
+
+    function setMode(mode) {
+        var range = mode === 'range';
+        periodInput.value = range ? 'custom' : lastPeriod;
+        each('[data-lcr-mode]', function (b) {
+            var on = b.getAttribute('data-lcr-mode') === mode;
+            b.classList.toggle('on', on);
+            b.setAttribute('aria-selected', on ? 'true' : 'false');
         });
+        each('.lcr-when-period', function (el) { el.hidden = range; });
+        each('.lcr-when-range', function (el) { el.hidden = !range; });
+        dateInput.disabled = range;
+        fromInput.disabled = !range;
+        toInput.disabled = !range;
+        if (range && rangePicker) {
+            rangePicker.focus();
+        }
+    }
+    each('[data-lcr-mode]', function (b) {
+        b.addEventListener('click', function () { setMode(b.getAttribute('data-lcr-mode')); });
     });
+
+    function setPeriod(p) {
+        var current = dateInput.value || '';
+        var y = current.slice(0, 4) || String(today.getFullYear());
+        lastPeriod = p;
+        periodInput.value = p;
+        each('[data-lcr-period]', function (o) {
+            var on = o.getAttribute('data-lcr-period') === p;
+            o.className = 'btn btn-sm ' + (on ? 'btn-primary' : 'btn-default');
+            o.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+        dateLabel.textContent = filterText[p] || filterText.date;
+        var full = /^\d{4}-\d{2}-\d{2}$/.test(current) ? current
+            : /^\d{4}-\d{2}$/.test(current) ? current + '-01'
+            : /^\d{4}$/.test(current) ? current + '-' + pad(today.getMonth() + 1) + '-01'
+            : y + '-' + pad(today.getMonth() + 1) + '-' + pad(today.getDate());
+        dateInput.removeAttribute('min'); dateInput.removeAttribute('max'); dateInput.removeAttribute('step');
+        if (p === 'monthly') { dateInput.type = 'month'; dateInput.value = full.slice(0, 7); }
+        else if (p === 'yearly') { dateInput.type = 'number'; dateInput.min = '2000'; dateInput.max = '2100'; dateInput.step = '1'; dateInput.value = full.slice(0, 4); }
+        else { dateInput.type = 'date'; dateInput.value = full; }
+    }
+    each('[data-lcr-period]', function (b) {
+        b.addEventListener('click', function () { setPeriod(b.getAttribute('data-lcr-period')); });
+    });
+
+    // Date range: one box with ready-made ranges (Today, This month, ...) when the picker is loaded,
+    // otherwise the two plain date boxes stay.
+    var rangePicker = null;
+    try {
+        if (window.jQuery && jQuery.fn.daterangepicker && typeof moment !== 'undefined') {
+            var fmt = typeof moment_date_format !== 'undefined' ? moment_date_format : 'DD/MM/YYYY';
+            var $picker = jQuery('#lcrRangePicker');
+            var start = moment(fromInput.value, 'YYYY-MM-DD');
+            var end = moment(toInput.value, 'YYYY-MM-DD');
+            if (!start.isValid()) { start = moment().startOf('month'); }
+            if (!end.isValid()) { end = moment(); }
+            var ranges = {};
+            ranges[@json($text('Today', 'ថ្ងៃនេះ'))] = [moment(), moment()];
+            ranges[@json($text('Yesterday', 'ម្សិលមិញ'))] = [moment().subtract(1, 'days'), moment().subtract(1, 'days')];
+            ranges[@json($text('Last 7 days', '៧ ថ្ងៃចុងក្រោយ'))] = [moment().subtract(6, 'days'), moment()];
+            ranges[@json($text('Last 30 days', '៣០ ថ្ងៃចុងក្រោយ'))] = [moment().subtract(29, 'days'), moment()];
+            ranges[@json($text('This month', 'ខែនេះ'))] = [moment().startOf('month'), moment().endOf('month')];
+            ranges[@json($text('Last month', 'ខែមុន'))] = [moment().subtract(1, 'month').startOf('month'), moment().subtract(1, 'month').endOf('month')];
+            ranges[@json($text('Last 3 months', '៣ ខែចុងក្រោយ'))] = [moment().subtract(2, 'month').startOf('month'), moment().endOf('month')];
+            ranges[@json($text('This year', 'ឆ្នាំនេះ'))] = [moment().startOf('year'), moment().endOf('year')];
+            ranges[@json($text('Last year', 'ឆ្នាំមុន'))] = [moment().subtract(1, 'year').startOf('year'), moment().subtract(1, 'year').endOf('year')];
+
+            var show = function (s, e) {
+                fromInput.value = s.format('YYYY-MM-DD');
+                toInput.value = e.format('YYYY-MM-DD');
+                $picker.val(s.format(fmt) + '  →  ' + e.format(fmt));
+            };
+            $picker.daterangepicker({
+                startDate: start,
+                endDate: end,
+                ranges: ranges,
+                showDropdowns: true,
+                linkedCalendars: false,
+                alwaysShowCalendars: true,
+                autoUpdateInput: false,
+                opens: 'left',
+                locale: {
+                    format: fmt,
+                    separator: ' → ',
+                    applyLabel: @json($text('Apply', 'អនុវត្ត')),
+                    cancelLabel: @json($text('Cancel', 'បោះបង់')),
+                    customRangeLabel: @json($text('Choose dates', 'ជ្រើសរើសផ្ទាល់')),
+                    firstDay: 1
+                }
+            });
+            $picker.on('apply.daterangepicker', function (event, picker) {
+                show(picker.startDate, picker.endDate);
+                periodInput.value = 'custom';
+                form.submit();
+            });
+            show(start, end);
+            form.querySelector('.lcr-range-picker').hidden = false;
+            form.querySelector('.lcr-range-native').hidden = true;
+            rangePicker = $picker[0];
+        }
+    } catch (e) {
+        rangePicker = null; // keep the plain date boxes
+    }
 
     open('bad');
 })();
