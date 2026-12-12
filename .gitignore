@@ -18,6 +18,7 @@
 !/storage/app/notification-temp/.gitignore
 /storage/app/temp/*
 !/storage/app/temp/.gitignore
+/storage/app/loan-print-image-cache/
 /storage/debugbar/
 /storage/framework/cache/*
 !/storage/framework/cache/.gitignore
