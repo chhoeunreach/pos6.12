@@ -69,8 +69,18 @@ class LoanStatusTest extends TestCase
     {
         $this->assertSame(['active', 'completed', 'cancelled'], array_keys(LoanStatus::manualOptions('confirmed')));
         $this->assertSame(['completed'], array_keys(LoanStatus::manualOptions('closed')));
-        $this->assertSame('បានបិទ / Closed', LoanStatus::label('closed'));
+        $this->assertSame('បានបិទ / Completed', LoanStatus::label('closed'));
         $this->assertSame('កំពុងបង់', LoanStatus::label('active', false));
+    }
+
+    public function testUnknownStoredValueIsLockedNotTreatedAsPending(): void
+    {
+        $this->assertFalse(LoanStatus::isKnown('approvd'));
+        $this->assertTrue(LoanStatus::isKnown(''));
+        $this->assertTrue(LoanStatus::isTerminal('approvd'));
+        $this->assertFalse(LoanStatus::canManuallyChange('approvd', 'active'));
+        $this->assertCount(1, LoanStatus::manualOptions('approvd'));
+        $this->assertStringContainsString('approvd', LoanStatus::label('approvd'));
     }
 
     public function testOneBucketScaleWithNoGaps(): void
@@ -86,6 +96,7 @@ class LoanStatusTest extends TestCase
     public function testLegacyBucketFiltersStillFindRewrittenLoans(): void
     {
         $this->assertSame(['180_plus', '181_360', '360_plus'], LoanStatus::bucketFilterValues('180_plus'));
+        $this->assertContains('180_plus', LoanStatus::bucketFilterValues('90_plus'));
         $this->assertSame(['1_7'], LoanStatus::bucketFilterValues('1_7'), 'a precise bucket never matches a broader legacy one');
         $this->assertSame(array_keys(LoanStatus::BUCKETS), array_keys(LoanStatus::bucketOptions()));
     }

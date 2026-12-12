@@ -44,7 +44,7 @@ final class LoanStatus
         self::DRAFT => ['km' => 'ព្រាង', 'en' => 'Draft', 'color' => 'default'],
         self::PENDING => ['km' => 'រង់ចាំអនុម័ត', 'en' => 'Pending approval', 'color' => 'warning'],
         self::ACTIVE => ['km' => 'កំពុងបង់', 'en' => 'Active', 'color' => 'primary'],
-        self::COMPLETED => ['km' => 'បានបិទ', 'en' => 'Closed', 'color' => 'success'],
+        self::COMPLETED => ['km' => 'បានបិទ', 'en' => 'Completed', 'color' => 'success'],
         self::WRITTEN_OFF => ['km' => 'បិទខាត', 'en' => 'Written off', 'color' => 'danger'],
         self::REJECTED => ['km' => 'មិនអនុម័ត', 'en' => 'Rejected', 'color' => 'danger'],
         self::CANCELLED => ['km' => 'បោះបង់', 'en' => 'Cancelled', 'color' => 'default'],
@@ -81,11 +81,11 @@ final class LoanStatus
     /** Old bucket names still in the database until the daily jobs rewrite them. */
     public const LEGACY_BUCKETS = [
         '1_30' => ['1_7', '8_30'],
-        '90_plus' => ['91_180', '181_360', '360_plus'],
+        '90_plus' => ['91_180', '181_360', '360_plus', '180_plus'],
         '180_plus' => ['181_360', '360_plus'],
     ];
 
-    /** Canonical status for any stored value; unknown or empty values read as pending. */
+    /** Canonical status for any stored value; empty reads as pending. Unknown values also return pending here, but isKnown() is false so they are locked and labelled Unknown. */
     public static function normalize(?string $raw): string
     {
         $value = strtolower(trim((string) $raw));
@@ -131,21 +131,33 @@ final class LoanStatus
         return self::rawValues(self::DRAFT, self::PENDING, self::REJECTED, self::CANCELLED);
     }
 
+    /** True for empty (read as pending) or any value listed in RAW. */
+    public static function isKnown(?string $raw): bool
+    {
+        $value = strtolower(trim((string) $raw));
+
+        return $value === '' || in_array($value, array_merge(...array_values(self::RAW)), true);
+    }
+
+    /** An unknown stored value is locked (fail closed) until someone maps it in RAW. */
     public static function isTerminal(?string $raw): bool
     {
-        return self::MANUAL_TRANSITIONS[self::normalize($raw)] === [];
+        return ! self::isKnown($raw) || self::MANUAL_TRANSITIONS[self::normalize($raw)] === [];
     }
 
     public static function canManuallyChange(?string $from, string $to): bool
     {
-        return in_array($to, self::MANUAL_TRANSITIONS[self::normalize($from)] ?? [], true);
+        return self::isKnown($from) && in_array($to, self::MANUAL_TRANSITIONS[self::normalize($from)] ?? [], true);
     }
 
     /** @return array<string,string> canonical => "Khmer / English" for the statuses the menu may offer. */
     public static function manualOptions(?string $from): array
     {
         $current = self::normalize($from);
-        $options = [$current => self::label($current)];
+        $options = [$current => self::label($from)];
+        if (! self::isKnown($from)) {
+            return $options;
+        }
         foreach (self::MANUAL_TRANSITIONS[$current] as $to) {
             $options[$to] = self::label($to);
         }
@@ -155,6 +167,9 @@ final class LoanStatus
 
     public static function label(?string $raw, bool $withEnglish = true): string
     {
+        if (! self::isKnown($raw)) {
+            return 'មិនស្គាល់ / Unknown ('.trim((string) $raw).')';
+        }
         $info = self::LABELS[self::normalize($raw)];
 
         return $withEnglish ? $info['km'].' / '.$info['en'] : $info['km'];
