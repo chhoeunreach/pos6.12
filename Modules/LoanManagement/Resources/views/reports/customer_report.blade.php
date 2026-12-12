@@ -129,59 +129,79 @@
     .lcr-head { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:12px; }
     .lcr-head h1 { margin:0; font-size:20px; font-weight:700; }
     .lcr-head .lcr-sub { color:#64748b; font-size:13px; margin-top:4px; }
-    /* Filter panel */
-    .lcr-filter { background:#fff; border:1px solid #e2e8f0; border-radius:10px; margin-bottom:16px; box-shadow:0 1px 2px rgba(15,23,42,.04); }
+    /* Filter panel: same look as the All Installments filter */
+    .lcr-filter { background:#fff; border:1px solid #e2e8f0; border-radius:14px; box-shadow:0 4px 16px -2px rgba(15,23,42,.04); overflow:hidden; margin-bottom:16px; }
     .lcr-filter [hidden] { display:none !important; }
-    .lcr-filter__head { display:flex; justify-content:space-between; align-items:center; padding:10px 16px; border-bottom:1px solid #f1f5f9; }
-    .lcr-filter__title { font-size:13px; font-weight:700; color:#0f172a; letter-spacing:.02em; }
-    .lcr-filter__title .fa { color:#64748b; margin-right:6px; }
-    .lcr-filter__reset { font-size:12px; color:#64748b; }
-    .lcr-filter__reset:hover, .lcr-filter__reset:focus { color:#0f172a; text-decoration:none; }
-    .lcr-filter__body { display:flex; flex-wrap:wrap; align-items:flex-end; gap:14px 12px; padding:14px 16px; }
+    .lcr-filter__head { display:flex; align-items:center; justify-content:space-between; padding:13px 20px; background:#f8fafc; border-bottom:1px solid #e2e8f0; cursor:pointer; user-select:none; }
+    .lcr-filter.collapsed .lcr-filter__head { border-bottom:none; }
+    .lcr-filter__title { display:inline-flex; align-items:center; gap:9px; font-size:13px; font-weight:700; color:#334155; }
+    .lcr-filter__title::before { content:"\f0b0"; font-family:FontAwesome; color:var(--lm-primary, #2563eb); font-size:14px; }
+    .lcr-filter__tools { display:inline-flex; align-items:center; gap:12px; }
+    .lcr-filter__reset { font-size:12px; font-weight:600; color:#64748b; text-decoration:none; padding:3px 8px; border-radius:6px; transition:all .15s ease; }
+    .lcr-filter__reset:hover, .lcr-filter__reset:focus { color:#ef4444; background:#fef2f2; text-decoration:none; }
+    .lcr-filter__toggle { background:transparent; border:none; color:#64748b; font-size:12px; font-weight:600; display:inline-flex; align-items:center; gap:6px; cursor:pointer; padding:0; }
+    .lcr-filter__toggle:hover { color:var(--lm-primary, #2563eb); }
+    .lcr-filter__body { display:flex; flex-wrap:wrap; align-items:flex-end; gap:14px; padding:18px 20px; }
+    .lcr-filter.collapsed .lcr-filter__body { display:none; }
     .lcr-field { display:flex; flex-direction:column; min-width:0; }
-    .lcr-field > label, .lcr-field__label { font-size:11px; font-weight:600; color:#64748b; text-transform:uppercase; letter-spacing:.04em; margin:0 0 6px; }
-    .lcr-field--actions { margin-left:auto; flex-direction:row; gap:8px; align-items:center; }
-    .lcr-filter .form-control { height:34px; border-radius:6px; border-color:#cbd5e1; box-shadow:none; font-size:13px; }
-    .lcr-filter .form-control:focus { border-color:#94a3b8; box-shadow:0 0 0 3px rgba(148,163,184,.25); }
-    .lcr-input { position:relative; }
-    .lcr-input > .fa { position:absolute; left:11px; top:50%; transform:translateY(-50%); color:#94a3b8; pointer-events:none; z-index:2; }
-    .lcr-input > .form-control { padding-left:32px; }
-    .lcr-input--branch .form-control { width:160px; }
-    .lcr-input--range .form-control { width:250px; background:#fff; cursor:pointer; padding-right:28px; }
-    .lcr-input--range .fa-angle-down { left:auto; right:11px; }
+    .lcr-field > label, .lcr-field__label { font-size:12px; font-weight:700; color:#475569; margin:0 0 6px; display:block; }
+    .lcr-field--branch { flex:1 1 150px; max-width:240px; }
+    .lcr-field--actions { flex:0 0 110px; margin-left:auto; }
+    .lcr-filter .form-control,
+    .lcr-filter .select2-container--default .select2-selection--single {
+        height:38px !important; border-radius:10px !important; border:1px solid #cbd5e1 !important; font-size:13px !important;
+        padding:6px 12px !important; box-shadow:0 1px 2px rgba(0,0,0,.03) !important; transition:border-color .2s, box-shadow .2s;
+    }
+    .lcr-filter .select2-container--default .select2-selection--single { padding:0 12px !important; }
+    .lcr-filter .select2-container--default .select2-selection--single .select2-selection__rendered { line-height:36px; padding-left:0; }
+    .lcr-filter .select2-container--default .select2-selection--single .select2-selection__arrow { height:36px; }
+    .lcr-filter .form-control:focus,
+    .lcr-filter .select2-container--default.select2-container--focus .select2-selection--single {
+        border-color:var(--lm-primary, #2563eb) !important; box-shadow:0 0 0 3px rgba(var(--lm-primary-rgb, 37,99,235), .15) !important; outline:none !important;
+    }
+    .lcr-apply.btn {
+        width:100%; height:38px !important; border-radius:10px !important; font-size:13px !important; font-weight:700 !important;
+        background:linear-gradient(135deg, var(--lm-primary, #2563eb), var(--lm-primary-dark, var(--lm-primary, #1d4ed8))) !important;
+        border:none !important; color:#fff !important; box-shadow:0 4px 12px rgba(var(--lm-primary-rgb, 37,99,235), .3) !important; transition:all .2s ease !important;
+    }
+    .lcr-apply.btn:hover { transform:translateY(-1px); box-shadow:0 6px 16px rgba(var(--lm-primary-rgb, 37,99,235), .4) !important; }
     /* Segmented controls (Report by, Period) */
-    .lcr-seg { display:inline-flex; height:34px; background:#f1f5f9; border:1px solid #e2e8f0; border-radius:8px; padding:3px; gap:2px; }
-    .lcr-seg button { border:0; background:transparent; color:#64748b; font-size:12.5px; font-weight:600; padding:0 10px; border-radius:6px; white-space:nowrap; transition:background .15s, color .15s; }
+    .lcr-seg { display:inline-flex; height:38px; background:#f1f5f9; border:1px solid #e2e8f0; border-radius:10px; padding:3px; gap:2px; }
+    .lcr-seg button { border:0; background:transparent; color:#64748b; font-size:12.5px; font-weight:700; padding:0 9px; border-radius:8px; white-space:nowrap; transition:background .15s, color .15s; }
     .lcr-seg button:hover { color:#0f172a; }
-    .lcr-seg button.on { background:#fff; color:#0f172a; box-shadow:0 1px 3px rgba(15,23,42,.16); }
-    .lcr-seg button:focus-visible { outline:2px solid #2563eb; outline-offset:1px; }
+    .lcr-seg button.on { background:#fff; color:var(--lm-primary, #1d4ed8); box-shadow:0 1px 3px rgba(15,23,42,.16); }
+    .lcr-seg button:focus-visible { outline:2px solid var(--lm-primary, #2563eb); outline-offset:1px; }
     .lcr-seg .fa { margin-right:5px; }
-    .lcr-range-native { display:flex; align-items:center; gap:8px; }
-    .lcr-range-native .form-control { width:145px; }
-    .lcr-range-native span { color:#94a3b8; }
+    /* Date box with ‹ › */
     .lcr-stepper { display:flex; align-items:stretch; }
-    .lcr-stepper > .form-control, .lcr-stepper > .lcr-input > .form-control, .lcr-stepper .lcr-range-native > .form-control { border-radius:0; }
-    .lcr-stepper .lcr-range-native { gap:0; } .lcr-stepper .lcr-range-native > span { padding:0 8px; display:flex; align-items:center; border-top:1px solid #cbd5e1; border-bottom:1px solid #cbd5e1; background:#f8fafc; }
-    .lcr-step { display:flex; align-items:center; justify-content:center; width:34px; height:34px; border:1px solid #cbd5e1; background:#f8fafc; color:#475569; font-size:11px; flex:0 0 auto; }
-    .lcr-step--prev { border-radius:6px 0 0 6px; border-right:0; } .lcr-step--next { border-radius:0 6px 6px 0; border-left:0; }
+    .lcr-stepper .form-control { border-radius:0 !important; }
+    .lcr-step { display:flex; align-items:center; justify-content:center; width:36px; height:38px; border:1px solid #cbd5e1; background:#f8fafc; color:#475569; font-size:11px; flex:0 0 auto; }
+    .lcr-step--prev { border-radius:10px 0 0 10px; border-right:0; } .lcr-step--next { border-radius:0 10px 10px 0; border-left:0; }
     a.lcr-step:hover, a.lcr-step:focus { background:#e2e8f0; color:#0f172a; text-decoration:none; }
     .lcr-step.is-off { color:#cbd5e1; cursor:not-allowed; }
-    .lcr-date { width:150px; text-align:center; }
-    .lcr-apply.btn { height:34px; border-radius:6px; padding:0 18px; font-weight:600; }
-    /* "Showing" summary */
-    .lcr-filter__foot { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; padding:9px 16px; background:#f8fafc; border-top:1px solid #f1f5f9; border-radius:0 0 10px 10px; font-size:12.5px; color:#64748b; }
-    .lcr-chip { display:inline-flex; align-items:center; gap:6px; background:#fff; border:1px solid #e2e8f0; border-radius:999px; padding:3px 10px; color:#0f172a; font-weight:600; }
-    .lcr-chip .fa { color:#64748b; }
+    .lcr-date { width:142px; text-align:center; }
+    .lcr-input { position:relative; }
+    .lcr-input > .fa { position:absolute; left:12px; top:50%; transform:translateY(-50%); color:#94a3b8; pointer-events:none; z-index:2; }
+    .lcr-input--range .form-control { width:250px; padding-left:34px !important; padding-right:28px !important; background:#fff; cursor:pointer; }
+    .lcr-input--range .fa-angle-down { left:auto; right:12px; }
+    .lcr-range-native { display:flex; align-items:stretch; }
+    .lcr-range-native .form-control { width:145px; }
+    .lcr-range-native > span { display:flex; align-items:center; padding:0 8px; color:#94a3b8; border-top:1px solid #cbd5e1; border-bottom:1px solid #cbd5e1; background:#f8fafc; }
+    /* "Showing" summary: stays visible when the panel is collapsed */
+    .lcr-filter__foot { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; padding:10px 20px; border-top:1px solid #f1f5f9; font-size:12.5px; color:#64748b; }
+    .lcr-filter.collapsed .lcr-filter__foot { border-top:1px solid #e2e8f0; }
+    .lcr-chip { display:inline-flex; align-items:center; gap:6px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:999px; padding:3px 10px; color:#0f172a; font-weight:600; }
+    .lcr-chip .fa { color:var(--lm-primary, #64748b); }
     .lcr-chip--muted { font-weight:500; color:#475569; }
     .lcr-filter__asof { margin-left:auto; }
-    @media (max-width:991px) { .lcr-field--actions { margin-left:0; } .lcr-filter__asof { margin-left:0; } }
+    @media (max-width:1200px) { .lcr-field--actions { margin-left:0; } .lcr-filter__asof { margin-left:0; } }
     @media (max-width:767px) {
-        .lcr-field, .lcr-field--actions { flex:1 1 100%; }
+        .lcr-filter__body { flex-direction:column; align-items:stretch; }
+        .lcr-field, .lcr-field--branch, .lcr-field--actions { flex:1 1 auto; max-width:none; }
         .lcr-seg { width:100%; } .lcr-seg button { flex:1 1 0; padding:0 6px; }
         .lcr-stepper > .form-control, .lcr-stepper > .lcr-input, .lcr-stepper > .lcr-range-native { flex:1 1 auto; width:auto; }
-        .lcr-input--branch .form-control, .lcr-input--range .form-control { width:100%; }
-        .lcr-range-native .form-control { width:auto; flex:1 1 0; }
-        .lcr-apply.btn { flex:1 1 auto; }
+        .lcr-input--range .form-control, .lcr-date { width:100%; }
+        .lcr-range-native .form-control { width:auto; flex:1 1 0; min-width:0; }
     }
     .lcr-cards { display:grid; grid-template-columns:repeat(6, minmax(0, 1fr)); gap:10px; margin-bottom:14px; }
     .lcr-card { background:#fff; border:1px solid #e2e8f0; border-left:4px solid #94a3b8; border-radius:8px; padding:12px; min-width:0; cursor:pointer; text-align:left; width:100%; }
@@ -236,12 +256,18 @@
 
 <form method="GET" action="{{ route('loan-management.reports.customers') }}" class="lcr-filter" id="lcrFilters">
     <input type="hidden" name="period" id="lcrPeriod" value="{{ $filters['period'] }}">
-    <div class="lcr-filter__head">
-        <span class="lcr-filter__title"><i class="fa fa-sliders" aria-hidden="true"></i>{{ $text('Filters', 'តម្រង') }}</span>
-        <a href="{{ route('loan-management.reports.customers') }}" class="lcr-filter__reset"><i class="fa fa-undo" aria-hidden="true"></i> {{ $text('Reset', 'កំណត់ឡើងវិញ') }}</a>
+    <div class="lcr-filter__head" id="lcrFilterHead">
+        <span class="lcr-filter__title">{{ $text('Filters', 'តម្រង') }}</span>
+        <span class="lcr-filter__tools">
+            <a href="{{ route('loan-management.reports.customers') }}" class="lcr-filter__reset">{{ $text('Reset', 'កំណត់ឡើងវិញ') }}</a>
+            <button type="button" class="lcr-filter__toggle" id="lcrFilterToggle" aria-expanded="true" aria-controls="lcrFilterBody">
+                <span id="lcrFilterToggleText">{{ $text('Collapse', 'បង្រួម') }}</span>
+                <i class="fa fa-chevron-up" id="lcrFilterToggleIcon" aria-hidden="true"></i>
+            </button>
+        </span>
     </div>
 
-    <div class="lcr-filter__body">
+    <div class="lcr-filter__body" id="lcrFilterBody">
         <div class="lcr-field">
             <span class="lcr-field__label" id="lcrModeLabel">{{ $text('Report by', 'បង្ហាញតាម') }}</span>
             <div class="lcr-seg" role="tablist" aria-labelledby="lcrModeLabel">
@@ -288,11 +314,10 @@
             </div>
         </div>
 
-        <div class="lcr-field">
+        <div class="lcr-field lcr-field--branch">
             <label for="lcrBranch">{{ $text('Branch', 'សាខា') }}</label>
-            <div class="lcr-input lcr-input--branch">
-                <i class="fa fa-building-o" aria-hidden="true"></i>
-                <select id="lcrBranch" name="branch" class="form-control">
+            <div>
+                <select id="lcrBranch" name="branch" class="form-control select2" style="width:100%">
                     @if(count($branches) > 1)
                         <option value="">{{ $text('All branches', 'គ្រប់សាខា') }}</option>
                     @endif
@@ -304,7 +329,7 @@
         </div>
 
         <div class="lcr-field lcr-field--actions">
-            <button type="submit" class="btn btn-primary lcr-apply"><i class="fa fa-search" aria-hidden="true"></i> {{ $text('Show', 'បង្ហាញ') }}</button>
+            <button type="submit" class="btn btn-primary lcr-apply"><i class="fa fa-filter" aria-hidden="true"></i> {{ $text('Apply', 'អនុវត្ត') }}</button>
         </div>
     </div>
 
@@ -678,6 +703,27 @@
     var fromInput = document.getElementById('lcrFrom');
     var toInput = document.getElementById('lcrTo');
     var filterText = @json($dateLabels);
+    var filterHead = document.getElementById('lcrFilterHead');
+    var filterToggle = document.getElementById('lcrFilterToggle');
+    var filterStateKey = 'lm_customer_report_filter_collapsed_v1';
+    function setFilterCollapsed(collapsed) {
+        form.classList.toggle('collapsed', collapsed);
+        filterToggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+        document.getElementById('lcrFilterToggleText').textContent = collapsed ? @json($text('Expand', 'ពង្រីក')) : @json($text('Collapse', 'បង្រួម'));
+        var icon = document.getElementById('lcrFilterToggleIcon');
+        icon.classList.toggle('fa-chevron-down', collapsed);
+        icon.classList.toggle('fa-chevron-up', !collapsed);
+        try { window.localStorage.setItem(filterStateKey, collapsed ? '1' : '0'); } catch (err) {}
+    }
+    try { setFilterCollapsed(window.localStorage.getItem(filterStateKey) === '1'); } catch (err) {}
+    filterHead.addEventListener('click', function (e) {
+        if (e.target.closest('.lcr-filter__reset')) { return; }
+        setFilterCollapsed(!form.classList.contains('collapsed'));
+    });
+    if (window.jQuery && jQuery.fn.select2) {
+        try { jQuery('#lcrBranch').select2({ width: '100%', minimumResultsForSearch: 8 }); } catch (err) {}
+    }
+
     var lastPeriod = periodInput.value === 'custom' ? 'monthly' : periodInput.value;
     var today = new Date();
     function pad(n) { return (n < 10 ? '0' : '') + n; }
