@@ -266,7 +266,10 @@ Route::middleware(['web', 'auth', 'SetSessionData', 'language', 'timezone', 'Adm
             Route::post('/locations/{location}/assets', [LoanLocationController::class, 'update'])->name('loan-management.locations.assets.update');
             Route::post('/locations/{location}/telegram-test', [LoanLocationController::class, 'testTelegram'])->whereNumber('location')->name('loan-management.locations.telegram-test');
         });
-        Route::get('/location-assets/{location}/{filename}', [LoanLocationController::class, 'asset'])->name('loan-management.locations.assets.show');
+        // The URL must not end in .jpg/.png: many web servers (nginx/Apache static rules)
+        // answer such URLs themselves with 404 and never reach Laravel.
+        Route::get('/location-assets/{location}/{filename}/view', [LoanLocationController::class, 'asset'])->whereNumber('location')->name('loan-management.locations.assets.show');
+        Route::get('/location-assets/{location}/{filename}', [LoanLocationController::class, 'asset'])->whereNumber('location')->name('loan-management.locations.assets.legacy');
 
         Route::middleware('loan.permission:loan_management.settings.view|loan_management.setting|loan_management.view')->group(function () {
             Route::get('/settings', fn () => redirect()->route('loan-management.settings.business'))->name('loan-management.settings');
