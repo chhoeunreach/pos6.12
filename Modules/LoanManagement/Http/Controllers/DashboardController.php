@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Storage;
 use App\Exports\ArrayExport;
 use Maatwebsite\Excel\Facades\Excel;
 use Modules\LoanManagement\Services\BusinessSettingsService;
+use Modules\LoanManagement\Services\Reports\AdminInstallmentSummaryService;
 use Yajra\DataTables\Facades\DataTables;
 
 class DashboardController extends Controller
@@ -1479,8 +1480,7 @@ class DashboardController extends Controller
         $this->allow('loan_management.view');
 
         $filters = $this->yearlySummaryFilters($request);
-        $payload = $this->buildYearlyLoanSummary($filters);
-        $payload['adminRows'] = $this->adminLoanRows($payload['rows']);
+        $payload = ['adminRows' => $this->adminLoanRows($this->adminLoanYearRows($filters), $filters)];
         $payload['adminMonthlyRows'] = $this->adminLoanMonthlyRows($filters);
         $payload['adminTotals'] = $this->adminLoanTotals($payload['adminRows']);
 
@@ -1498,8 +1498,7 @@ class DashboardController extends Controller
         $this->allow('loan_management.view');
 
         $filters = $this->yearlySummaryFilters($request);
-        $payload = $this->buildYearlyLoanSummary($filters);
-        $rows = $this->adminLoanExportRows($this->adminLoanRows($payload['rows']));
+        $rows = $this->adminLoanExportRows($this->adminLoanRows($this->adminLoanYearRows($filters), $filters));
         $filename = 'khnar_yeung_installment_report_'.now()->format('Ymd_His').'.xlsx';
         $exportClass = class_exists(ArrayExport::class) ? ArrayExport::class : \App\ArrayExport::class;
 
@@ -1533,7 +1532,8 @@ class DashboardController extends Controller
             'year' => $year,
             'group' => $group,
             'filters' => $filters,
-            'loans' => $this->adminLoanDetailRows($filters, $group),
+            'loans' => $loans = $this->adminLoanDetailRows($filters, $group),
+            'total' => max($this->adminDetailTotal, $loans->count()),
             'locations' => $this->loanReportLocationOptions(),
             'isKhmer' => $this->loanReportIsKhmer(),
         ]);
@@ -4650,51 +4650,52 @@ class DashboardController extends Controller
         ];
     }
 
-    protected function adminLoanRows(array $rows): array
-    {
-        return array_map(function (array $row) {
-            $activeCount = max(0, (int) $row['loan_count'] - (int) $row['closed_count'] - (int) $row['bad_count']);
+    /** Applies the page filters (date range, branch, search) for AdminInstallmentSummaryService. */
+    protected ?AdminInstallmentSummaryService $adminSummary = null;
 
-            return [
-                'year' => $row['year'],
-                'registered' => [
-                    'customers' => (int) $row['loan_count'],
-                    'loan_amount' => (float) $row['principal_total'],
-                    'interest' => (float) $row['interest_total'],
-                    'total_interest' => (float) $row['loan_total'],
-                ],
-                'general_paid' => [
-                    'principal_paid' => (float) ($row['principal_paid_total'] ?? 0) > 0 ? (float) $row['principal_paid_total'] : (float) $row['collection_payment_total'],
-                    'interest_paid' => (float) ($row['interest_paid_total'] ?? 0),
-                    'interest_deducted' => (float) ($row['discount_total'] ?? 0),
-                    'penalties_received' => (float) ($row['penalty_total'] ?? 0),
-                ],
-                'paid_off' => [
-                    'settled_customers' => (int) $row['closed_count'],
-                    'settled_principal' => (float) $row['closed_principal_total'],
-                    'settled_interest' => (float) $row['closed_interest_total'],
-                    'settled_penalties' => (float) ($row['penalty_total'] ?? 0),
-                    'prepayment_discount' => (float) ($row['discount_total'] ?? 0),
-                ],
-                'active' => [
-                    'active_customers' => $activeCount,
-                    'active_principal' => max(0, (float) $row['principal_total'] - (float) $row['closed_principal_total'] - (float) $row['bad_principal_total']),
-                    'active_monthly_interest' => max(0, (float) $row['interest_total'] - (float) $row['closed_interest_total'] - (float) $row['bad_interest_total']),
-                    'active_total_interest' => max(0, (float) $row['loan_balance_total'] - (float) $row['bad_balance_total']),
-                ],
-                'bad_debt' => [
-                    'bad_customers' => (int) $row['bad_count'],
-                    'bad_principal' => (float) $row['bad_principal_total'],
-                    'bad_interest' => (float) $row['bad_interest_total'],
-                    'bad_total' => (float) $row['bad_balance_total'],
-                ],
-            ];
-        }, $rows);
+    /** Loans in the clicked cell; the detail list shows at most 1,000 of them. */
+    protected int $adminDetailTotal = 0;
+
+    /** @var array<string, callable> */
+    protected array $adminFilterAppliers = [];
+
+    protected function adminLoanFilterApplier(array $filters): callable
+    {
+        // The same closure for the same filters lets the service reuse its loan list.
+        $key = md5(serialize([$filters['date_from'] ?? null, $filters['date_to'] ?? null, $filters['location_id'] ?? null, $filters['search'] ?? null]));
+
+        return $this->adminFilterAppliers[$key] ??= function ($query, string $loanAlias, string $loanDateColumn, ?string $dataAlias = null, ?string $dataDateColumn = null) use ($filters) {
+            $this->applyYearlyLoanFilters($query, $filters, $loanAlias, $loanDateColumn, $dataAlias, $dataDateColumn);
+        };
+    }
+
+    protected function adminInstallmentSummary(): AdminInstallmentSummaryService
+    {
+        return $this->adminSummary ??= app(AdminInstallmentSummaryService::class);
+    }
+
+    /** The years of the filters, as rows for adminLoanRows(). */
+    protected function adminLoanYearRows(array $filters): array
+    {
+        return array_map(fn ($year) => ['year' => $year], range((int) $filters['start_year'], (int) $filters['end_year']));
+    }
+
+    /** One row per year of the summary; see AdminInstallmentSummaryService for what each group means. */
+    protected function adminLoanRows(array $rows, array $filters): array
+    {
+        $years = array_map(fn ($row) => (string) $row['year'], $rows);
+        $summary = $this->adminInstallmentSummary()->rows($this->adminLoanFilterApplier($filters), 'year', $years);
+
+        $out = [];
+        foreach ($summary as $year => $row) {
+            $out[] = ['year' => (int) $year] + $row;
+        }
+
+        return $out;
     }
 
     protected function adminLoanMonthlyRows(array $filters): array
     {
-        $rows = [];
         try {
             $start = \Carbon\Carbon::parse($filters['date_from'])->startOfMonth();
             $end = \Carbon\Carbon::parse($filters['date_to'])->startOfMonth();
@@ -4707,70 +4708,19 @@ class DashboardController extends Controller
             [$start, $end] = [$end, $start];
         }
 
-        while ($start->lte($end) && count($rows) < 312) {
-            $rows[$this->adminLoanMonthKey((int) $start->format('Y'), (int) $start->format('m'))] = $this->emptyAdminLoanMonthlyRow((int) $start->format('Y'), (int) $start->format('m'));
+        $keys = [];
+        while ($start->lte($end) && count($keys) < 312) {
+            $keys[] = $this->adminLoanMonthKey((int) $start->format('Y'), (int) $start->format('m'));
             $start->addMonth();
         }
 
-        foreach ($this->monthlyLoanAggregates($filters) as $row) {
-            $year = (int) $row->report_year;
-            $month = (int) $row->report_month;
-            $key = $this->adminLoanMonthKey($year, $month);
-            if (! isset($rows[$key])) {
-                continue;
-            }
-
-            $activeCount = max(0, (int) ($row->loan_count ?? 0) - (int) ($row->closed_count ?? 0) - (int) ($row->bad_count ?? 0));
-            $rows[$key]['registered']['customers'] = (int) ($row->loan_count ?? 0);
-            $rows[$key]['registered']['loan_amount'] = (float) ($row->principal_total ?? 0);
-            $rows[$key]['registered']['interest'] = (float) ($row->interest_total ?? 0);
-            $rows[$key]['registered']['total_interest'] = (float) ($row->loan_total ?? 0);
-            $rows[$key]['paid_off']['settled_customers'] = (int) ($row->closed_count ?? 0);
-            $rows[$key]['paid_off']['settled_principal'] = (float) ($row->closed_principal_total ?? 0);
-            $rows[$key]['paid_off']['settled_interest'] = (float) ($row->closed_interest_total ?? 0);
-            $rows[$key]['paid_off']['prepayment_discount'] = 0.0;
-            $rows[$key]['active']['active_customers'] = $activeCount;
-            $rows[$key]['active']['active_principal'] = max(0, (float) ($row->principal_total ?? 0) - (float) ($row->closed_principal_total ?? 0) - (float) ($row->bad_principal_total ?? 0));
-            $rows[$key]['active']['active_monthly_interest'] = max(0, (float) ($row->interest_total ?? 0) - (float) ($row->closed_interest_total ?? 0) - (float) ($row->bad_interest_total ?? 0));
-            $rows[$key]['active']['active_total_interest'] = max(0, (float) ($row->loan_balance_total ?? 0) - (float) ($row->bad_balance_total ?? 0));
-            $rows[$key]['bad_debt']['bad_customers'] = (int) ($row->bad_count ?? 0);
-            $rows[$key]['bad_debt']['bad_principal'] = (float) ($row->bad_principal_total ?? 0);
-            $rows[$key]['bad_debt']['bad_interest'] = (float) ($row->bad_interest_total ?? 0);
-            $rows[$key]['bad_debt']['bad_total'] = (float) ($row->bad_balance_total ?? 0);
+        $rows = [];
+        foreach ($this->adminInstallmentSummary()->rows($this->adminLoanFilterApplier($filters), 'month', $keys) as $key => $row) {
+            [$year, $month] = array_map('intval', explode('-', $key));
+            $rows[] = ['id' => $key, 'year' => $year, 'month' => $month] + $row;
         }
 
-        foreach ($this->monthlyPaymentAggregates($filters) as $row) {
-            $key = $this->adminLoanMonthKey((int) $row->report_year, (int) $row->report_month);
-            if (! isset($rows[$key])) {
-                continue;
-            }
-
-            $collectionTotal = (float) ($row->collection_payment_total ?? 0);
-            $principalPaidTotal = (float) ($row->principal_paid_total ?? 0);
-            $interestPaidTotal = (float) ($row->interest_paid_total ?? 0);
-            $rows[$key]['general_paid']['principal_paid'] = $principalPaidTotal > 0 ? $principalPaidTotal : $collectionTotal;
-            $rows[$key]['general_paid']['interest_paid'] = $interestPaidTotal;
-            $rows[$key]['general_paid']['interest_deducted'] = (float) ($row->discount_total ?? 0);
-            $rows[$key]['general_paid']['penalties_received'] = (float) ($row->penalty_total ?? 0);
-            $rows[$key]['paid_off']['settled_penalties'] = (float) ($row->penalty_total ?? 0);
-            $rows[$key]['paid_off']['prepayment_discount'] = (float) ($row->discount_total ?? 0);
-        }
-
-        return array_values($rows);
-    }
-
-    protected function emptyAdminLoanMonthlyRow(int $year, int $month): array
-    {
-        return [
-            'id' => $this->adminLoanMonthKey($year, $month),
-            'year' => $year,
-            'month' => $month,
-            'registered' => ['customers' => 0, 'loan_amount' => 0.0, 'interest' => 0.0, 'total_interest' => 0.0],
-            'general_paid' => ['principal_paid' => 0.0, 'interest_paid' => 0.0, 'interest_deducted' => 0.0, 'penalties_received' => 0.0],
-            'paid_off' => ['settled_customers' => 0, 'settled_principal' => 0.0, 'settled_interest' => 0.0, 'settled_penalties' => 0.0, 'prepayment_discount' => 0.0],
-            'active' => ['active_customers' => 0, 'active_principal' => 0.0, 'active_monthly_interest' => 0.0, 'active_total_interest' => 0.0],
-            'bad_debt' => ['bad_customers' => 0, 'bad_principal' => 0.0, 'bad_interest' => 0.0, 'bad_total' => 0.0],
-        ];
+        return $rows;
     }
 
     protected function adminLoanMonthKey(int $year, int $month): string
@@ -4865,13 +4815,23 @@ class DashboardController extends Controller
             $q->leftJoin('loan_customers as c', 'c.id', '=', 'l.customer_id');
         }
 
-        $this->applyYearlyLoanFilters($q, $filters, 'l', $dateColumn);
-        if (! empty($filters['month'])) {
-            $q->whereMonth('l.'.$dateColumn, (int) $filters['month']);
+        // Exactly the loans counted in the clicked cell (same rules as the summary).
+        $ids = $this->adminInstallmentSummary()->loanIds(
+            $this->adminLoanFilterApplier($filters),
+            in_array($group, ['registered', 'generalPaid', 'paidOff', 'active', 'badDebt'], true) ? $group : 'all',
+            (int) $filters['start_year'],
+            ! empty($filters['month']) ? (int) $filters['month'] : null
+        );
+        $this->adminDetailTotal = count($ids);
+        if (! $ids) {
+            return collect();
         }
-        $this->applyAdminLoanDetailGroupFilter($q, $group, $columns, $customerBlacklist ? 'c' : null);
+        $q->whereIn('l.id', $ids);
+        if (Schema::connection('mysql_loan')->hasColumn('loans', 'deleted_at')) {
+            $q->whereNull('l.deleted_at');
+        }
 
-        return $q->selectRaw(
+        $rows = $q->selectRaw(
                 'l.id, '.
                 (in_array('loan_number', $columns, true) ? 'l.loan_number' : 'CAST(l.id as CHAR)').' as loan_number, '.
                 'l.'.$dateColumn.' as loan_date, '.
@@ -4909,68 +4869,58 @@ class DashboardController extends Controller
             ->orderByDesc('l.'.$dateColumn)
             ->orderByDesc('l.id')
             ->limit(1000)
-            ->get()
-            ->each(function ($loanRow) {
-                $loanRow->items = $this->adminLoanItems((int) $loanRow->id);
-                $loanRow->related_counts = [
-                    'products' => $loanRow->items->count(),
-                    'schedules' => $this->adminLoanRelatedCount('loan_payment_schedules', (int) $loanRow->id),
-                    'payments' => $this->adminLoanRelatedCount('loan_payments', (int) $loanRow->id),
-                    'documents' => $this->adminLoanRelatedCount('loan_files', (int) $loanRow->id),
-                ];
-            });
+            ->get();
+
+        // Products and counts in a few queries for the whole list, not four per loan.
+        $loanIds = $rows->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $items = $this->adminLoanItemsFor($loanIds);
+        $counts = [
+            'schedules' => $this->adminLoanRelatedCounts('loan_payment_schedules', $loanIds),
+            'payments' => $this->adminLoanRelatedCounts('loan_payments', $loanIds),
+            'documents' => $this->adminLoanRelatedCounts('loan_files', $loanIds),
+        ];
+
+        return $rows->each(function ($loanRow) use ($items, $counts) {
+            $id = (int) $loanRow->id;
+            $loanRow->items = $items[$id] ?? collect();
+            $loanRow->related_counts = [
+                'products' => $loanRow->items->count(),
+                'schedules' => $counts['schedules'][$id] ?? 0,
+                'payments' => $counts['payments'][$id] ?? 0,
+                'documents' => $counts['documents'][$id] ?? 0,
+            ];
+        });
     }
 
-    protected function applyAdminLoanDetailGroupFilter($query, string $group, array $columns, ?string $customerAlias = null): void
+    /** @return array<int, \Illuminate\Support\Collection> products of each loan */
+    protected function adminLoanItemsFor(array $loanIds): array
     {
-        if ($group === 'paidOff') {
-            $query->whereRaw($this->closedLoanConditionSql('l'));
-            return;
+        if (! $loanIds || ! Schema::connection('mysql_loan')->hasTable('loan_items')) {
+            return [];
         }
 
-        if ($group === 'badDebt') {
-            $query->whereRaw($this->badLoanConditionSql('l', $columns, $customerAlias));
-            return;
-        }
-
-        if ($group === 'active') {
-            $query->whereRaw('NOT ('.$this->closedLoanConditionSql('l').')')
-                ->whereRaw('NOT ('.$this->badLoanConditionSql('l', $columns, $customerAlias).')');
-            return;
-        }
-
-        if ($group === 'generalPaid') {
-            $paidExpr = $this->coalesceSql('loans', 'l', ['paid_amount']);
-            $query->whereRaw($paidExpr.' > 0');
-        }
-    }
-
-    protected function adminLoanItems(int $loan)
-    {
-        if (! Schema::connection('mysql_loan')->hasTable('loan_items')) {
-            return collect();
-        }
-
-        $query = DB::connection('mysql_loan')->table('loan_items')->where('loan_id', $loan);
+        $query = DB::connection('mysql_loan')->table('loan_items')->whereIn('loan_id', $loanIds);
         if (Schema::connection('mysql_loan')->hasColumn('loan_items', 'deleted_at')) {
             $query->whereNull('deleted_at');
         }
 
-        return $query->orderBy('id')->get();
+        return $query->orderBy('id')->get()->groupBy('loan_id')->mapWithKeys(fn ($rows, $id) => [(int) $id => $rows->values()])->all();
     }
 
-    protected function adminLoanRelatedCount(string $table, int $loan): int
+    /** @return array<int, int> rows of $table for each loan */
+    protected function adminLoanRelatedCounts(string $table, array $loanIds): array
     {
-        if (! Schema::connection('mysql_loan')->hasTable($table) || ! Schema::connection('mysql_loan')->hasColumn($table, 'loan_id')) {
-            return 0;
+        if (! $loanIds || ! Schema::connection('mysql_loan')->hasTable($table) || ! Schema::connection('mysql_loan')->hasColumn($table, 'loan_id')) {
+            return [];
         }
 
-        $query = DB::connection('mysql_loan')->table($table)->where('loan_id', $loan);
+        $query = DB::connection('mysql_loan')->table($table)->whereIn('loan_id', $loanIds);
         if (Schema::connection('mysql_loan')->hasColumn($table, 'deleted_at')) {
             $query->whereNull('deleted_at');
         }
 
-        return (int) $query->count();
+        return $query->groupBy('loan_id')->selectRaw('loan_id, COUNT(*) n')->pluck('n', 'loan_id')
+            ->mapWithKeys(fn ($n, $id) => [(int) $id => (int) $n])->all();
     }
 
     protected function updateAdminLoanCustomerSnapshot(int $loan, array $data): void

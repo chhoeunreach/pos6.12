@@ -4,6 +4,7 @@ namespace Modules\LoanManagement\Services\Reports;
 
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
+use Modules\LoanManagement\Support\LoanStatus;
 
 /**
  * Branch-by-branch loan report for a day, week, month, year or any range.
@@ -491,7 +492,7 @@ class LoanPortfolioReportService
             ->leftJoin('loan_customers as c', 'c.id', '=', 'l.customer_id')
             ->whereIn('l.business_location_id', $branchIds)
             ->whereRaw('DATE(COALESCE(l.loan_date, l.created_at)) <= ?', [$day])
-            ->whereRaw('LOWER(COALESCE(l.status, "")) IN ("'.implode('","', array_merge(self::OPEN_STATUSES, self::COLLECTION_STATUSES, self::CLOSED_STATUSES)).'")')
+            ->whereRaw('LOWER(COALESCE(l.status, "")) IN ("'.implode('","', array_unique(array_merge(self::OPEN_STATUSES, LoanStatus::openValues(), self::COLLECTION_STATUSES, self::CLOSED_STATUSES))).'")')
             ->get([
                 'l.id', 'l.business_location_id', 'l.status', 'l.customer_id', 'l.loan_number', 'l.loan_date',
                 'l.customer_name_snapshot', 'l.customer_phone_snapshot', 'l.written_off_at', 'l.blacklisted_at',

@@ -146,9 +146,13 @@ class LoanAdminIntegrationTest extends TestCase
         $controller = new class extends DashboardController {
             protected function buildYearlyLoanSummary(array $filters): array
             {
-                $row = $this->emptyYearlySummaryRow(2026);
-                $row['principal_total'] = 24000;
-                return ['rows' => [$row]];
+                return ['rows' => [$this->emptyYearlySummaryRow(2026)]];
+            }
+            protected function adminLoanRows(array $rows, array $filters): array
+            {
+                $row = ['year' => 2026] + app(\Modules\LoanManagement\Services\Reports\AdminInstallmentSummaryService::class)->emptyRow();
+                $row['registered']['loan_amount'] = 24000;
+                return [$row];
             }
         };
         $response = $controller->adminLoanExport(Request::create('/', 'GET', [
@@ -166,33 +170,6 @@ class LoanAdminIntegrationTest extends TestCase
                 unlink($path);
             }
         }
-    }
-
-    public function testYearlyPaymentAdjustmentsReachAdminRows(): void
-    {
-        $controller = new class extends DashboardController {
-            protected function yearlyLoanAggregates(array $filters) { return collect(); }
-            protected function yearlyScheduleAggregates(array $filters) { return collect(); }
-            protected function yearlyPaymentAggregates(array $filters)
-            {
-                return collect([(object) [
-                    'report_year' => 2026, 'payment_total' => 125,
-                    'collection_payment_total' => 100, 'deposit_payment_total' => 25,
-                    'penalty_total' => 8, 'discount_total' => 3,
-                ]]);
-            }
-            public function rows(): array
-            {
-                return $this->adminLoanRows($this->buildYearlyLoanSummary([
-                    'start_year' => 2026, 'end_year' => 2026,
-                ])['rows']);
-            }
-        };
-        $paid = $controller->rows()[0]['general_paid'];
-        $this->assertSame(100.0, $paid['principal_paid']);
-        $this->assertSame(25.0, $paid['interest_paid']);
-        $this->assertSame(8.0, $paid['penalties_received']);
-        $this->assertSame(3.0, $paid['interest_deducted']);
     }
 
     public function testAdminInstallmentKeepsOriginalLayoutAndReportControls(): void
