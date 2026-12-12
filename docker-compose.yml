@@ -8,6 +8,9 @@ services:
       - .env
     volumes:
       - ./.env:/var/www/.env:ro
+      - loan_location_assets:/var/www/Modules/LoanManagement/loan_location_assets
+      - app_storage:/var/www/storage/app
+      - public_uploads:/var/www/public/uploads
     ports:
       - "8081:80"
     environment:
@@ -44,6 +47,9 @@ services:
       - .env
     volumes:
       - ./.env:/var/www/.env:ro
+      - loan_location_assets:/var/www/Modules/LoanManagement/loan_location_assets
+      - app_storage:/var/www/storage/app
+      - public_uploads:/var/www/public/uploads
     command: php artisan queue:work redis --queue=default,imports,exports --sleep=3 --tries=3 --timeout=900
     environment:
       DB_HOST: mysql
@@ -103,3 +109,6 @@ services:
 volumes:
   mysql_data:
   redis_data:
+  loan_location_assets:
+  app_storage:
+  public_uploads:
