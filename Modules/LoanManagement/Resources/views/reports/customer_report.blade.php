@@ -48,6 +48,8 @@
         'monthly' => $text('Month', 'ខែ'),
         'yearly' => $text('Year', 'ឆ្នាំ'),
     ];
+    $prevTitle = $isRange ? $text('Previous '.$rangeDays.' days', $rangeDays.' ថ្ងៃមុន') : $text('Previous period', 'រយៈពេលមុន');
+    $nextTitle = $isRange ? $text('Next '.$rangeDays.' days', $rangeDays.' ថ្ងៃបន្ទាប់') : $text('Next period', 'រយៈពេលបន្ទាប់');
     $periodTitle = $isRange ? $text('Date range', 'ចន្លោះកាលបរិច្ឆេទ') : ($periods[$range['period']] ?? '');
     $lists = [
         'new' => $text('New loan customers', 'ភ្ញៀវរំលស់ថ្មី'),
@@ -127,23 +129,60 @@
     .lcr-head { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:12px; }
     .lcr-head h1 { margin:0; font-size:20px; font-weight:700; }
     .lcr-head .lcr-sub { color:#64748b; font-size:13px; margin-top:4px; }
-    .lcr-filters { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; background:#fff; border:1px solid #e2e8f0; border-radius:8px; padding:12px 14px; margin-bottom:14px; }
-    .lcr-filters label { display:block; font-size:12px; color:#475569; margin-bottom:4px; }
-    .lcr-filters .form-control { min-width:150px; }
-    .lcr-periods .btn { min-width:84px; }
-    .lcr-filters [hidden] { display:none !important; }
-    .lcr-mode { display:inline-flex; background:#f1f5f9; border:1px solid #e2e8f0; border-radius:6px; padding:2px; }
-    .lcr-mode button { border:0; background:transparent; color:#475569; font-size:12px; font-weight:600; padding:5px 12px; border-radius:4px; line-height:1.5; }
-    .lcr-mode button.on { background:#fff; color:#1d4ed8; box-shadow:0 1px 2px rgba(15,23,42,.12); }
-    .lcr-mode button:focus-visible { outline:2px solid #2563eb; outline-offset:1px; }
-    .lcr-range-native { display:flex; align-items:center; gap:6px; }
-    .lcr-range-native .form-control { min-width:140px; }
+    /* Filter panel */
+    .lcr-filter { background:#fff; border:1px solid #e2e8f0; border-radius:10px; margin-bottom:16px; box-shadow:0 1px 2px rgba(15,23,42,.04); }
+    .lcr-filter [hidden] { display:none !important; }
+    .lcr-filter__head { display:flex; justify-content:space-between; align-items:center; padding:10px 16px; border-bottom:1px solid #f1f5f9; }
+    .lcr-filter__title { font-size:13px; font-weight:700; color:#0f172a; letter-spacing:.02em; }
+    .lcr-filter__title .fa { color:#64748b; margin-right:6px; }
+    .lcr-filter__reset { font-size:12px; color:#64748b; }
+    .lcr-filter__reset:hover, .lcr-filter__reset:focus { color:#0f172a; text-decoration:none; }
+    .lcr-filter__body { display:flex; flex-wrap:wrap; align-items:flex-end; gap:14px 12px; padding:14px 16px; }
+    .lcr-field { display:flex; flex-direction:column; min-width:0; }
+    .lcr-field > label, .lcr-field__label { font-size:11px; font-weight:600; color:#64748b; text-transform:uppercase; letter-spacing:.04em; margin:0 0 6px; }
+    .lcr-field--actions { margin-left:auto; flex-direction:row; gap:8px; align-items:center; }
+    .lcr-filter .form-control { height:34px; border-radius:6px; border-color:#cbd5e1; box-shadow:none; font-size:13px; }
+    .lcr-filter .form-control:focus { border-color:#94a3b8; box-shadow:0 0 0 3px rgba(148,163,184,.25); }
+    .lcr-input { position:relative; }
+    .lcr-input > .fa { position:absolute; left:11px; top:50%; transform:translateY(-50%); color:#94a3b8; pointer-events:none; z-index:2; }
+    .lcr-input > .form-control { padding-left:32px; }
+    .lcr-input--branch .form-control { width:160px; }
+    .lcr-input--range .form-control { width:250px; background:#fff; cursor:pointer; padding-right:28px; }
+    .lcr-input--range .fa-angle-down { left:auto; right:11px; }
+    /* Segmented controls (Report by, Period) */
+    .lcr-seg { display:inline-flex; height:34px; background:#f1f5f9; border:1px solid #e2e8f0; border-radius:8px; padding:3px; gap:2px; }
+    .lcr-seg button { border:0; background:transparent; color:#64748b; font-size:12.5px; font-weight:600; padding:0 10px; border-radius:6px; white-space:nowrap; transition:background .15s, color .15s; }
+    .lcr-seg button:hover { color:#0f172a; }
+    .lcr-seg button.on { background:#fff; color:#0f172a; box-shadow:0 1px 3px rgba(15,23,42,.16); }
+    .lcr-seg button:focus-visible { outline:2px solid #2563eb; outline-offset:1px; }
+    .lcr-seg .fa { margin-right:5px; }
+    .lcr-range-native { display:flex; align-items:center; gap:8px; }
+    .lcr-range-native .form-control { width:145px; }
     .lcr-range-native span { color:#94a3b8; }
-    .lcr-range-picker { position:relative; }
-    .lcr-range-picker .form-control { min-width:250px; padding-left:28px; padding-right:24px; background:#fff; cursor:pointer; }
-    .lcr-range-picker .fa-calendar { position:absolute; left:10px; top:50%; transform:translateY(-50%); color:#64748b; pointer-events:none; }
-    .lcr-range-picker .fa-caret-down { position:absolute; right:10px; top:50%; transform:translateY(-50%); color:#64748b; pointer-events:none; }
-    .lcr-actions { display:flex; gap:8px; align-items:center; margin-left:auto; }
+    .lcr-stepper { display:flex; align-items:stretch; }
+    .lcr-stepper > .form-control, .lcr-stepper > .lcr-input > .form-control, .lcr-stepper .lcr-range-native > .form-control { border-radius:0; }
+    .lcr-stepper .lcr-range-native { gap:0; } .lcr-stepper .lcr-range-native > span { padding:0 8px; display:flex; align-items:center; border-top:1px solid #cbd5e1; border-bottom:1px solid #cbd5e1; background:#f8fafc; }
+    .lcr-step { display:flex; align-items:center; justify-content:center; width:34px; height:34px; border:1px solid #cbd5e1; background:#f8fafc; color:#475569; font-size:11px; flex:0 0 auto; }
+    .lcr-step--prev { border-radius:6px 0 0 6px; border-right:0; } .lcr-step--next { border-radius:0 6px 6px 0; border-left:0; }
+    a.lcr-step:hover, a.lcr-step:focus { background:#e2e8f0; color:#0f172a; text-decoration:none; }
+    .lcr-step.is-off { color:#cbd5e1; cursor:not-allowed; }
+    .lcr-date { width:150px; text-align:center; }
+    .lcr-apply.btn { height:34px; border-radius:6px; padding:0 18px; font-weight:600; }
+    /* "Showing" summary */
+    .lcr-filter__foot { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; padding:9px 16px; background:#f8fafc; border-top:1px solid #f1f5f9; border-radius:0 0 10px 10px; font-size:12.5px; color:#64748b; }
+    .lcr-chip { display:inline-flex; align-items:center; gap:6px; background:#fff; border:1px solid #e2e8f0; border-radius:999px; padding:3px 10px; color:#0f172a; font-weight:600; }
+    .lcr-chip .fa { color:#64748b; }
+    .lcr-chip--muted { font-weight:500; color:#475569; }
+    .lcr-filter__asof { margin-left:auto; }
+    @media (max-width:991px) { .lcr-field--actions { margin-left:0; } .lcr-filter__asof { margin-left:0; } }
+    @media (max-width:767px) {
+        .lcr-field, .lcr-field--actions { flex:1 1 100%; }
+        .lcr-seg { width:100%; } .lcr-seg button { flex:1 1 0; padding:0 6px; }
+        .lcr-stepper > .form-control, .lcr-stepper > .lcr-input, .lcr-stepper > .lcr-range-native { flex:1 1 auto; width:auto; }
+        .lcr-input--branch .form-control, .lcr-input--range .form-control { width:100%; }
+        .lcr-range-native .form-control { width:auto; flex:1 1 0; }
+        .lcr-apply.btn { flex:1 1 auto; }
+    }
     .lcr-cards { display:grid; grid-template-columns:repeat(6, minmax(0, 1fr)); gap:10px; margin-bottom:14px; }
     .lcr-card { background:#fff; border:1px solid #e2e8f0; border-left:4px solid #94a3b8; border-radius:8px; padding:12px; min-width:0; cursor:pointer; text-align:left; width:100%; }
     .lcr-card:hover, .lcr-card:focus { box-shadow:0 2px 8px rgba(15,23,42,.08); outline:none; }
@@ -180,7 +219,7 @@
     .lcr-grade.g-D { background:#fee2e2; color:#991b1b; } .lcr-grade.g-N { background:#f1f5f9; color:#475569; }
     @media (max-width:991px) { .lcr-grades { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
     @media (max-width:1199px) { .lcr-cards { grid-template-columns:repeat(3, minmax(0, 1fr)); } }
-    @media (max-width:767px) { .lcr-cards { grid-template-columns:repeat(2, minmax(0, 1fr)); } .lcr-filters > div { flex:1 1 100%; } }
+    @media (max-width:767px) { .lcr-cards { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
 </style>
 @endsection
 
@@ -188,83 +227,93 @@
 <div class="lcr-head">
     <div>
         <h1><i class="fa fa-users" aria-hidden="true"></i> {{ $text('Customer Report by Branch', 'របាយការណ៍ភ្ញៀវតាមសាខា') }}</h1>
-        <div class="lcr-sub">
-            {{ $periodTitle }}: <strong>{{ $range['label'] }}</strong>
-            @if($rangeDays > 1) ({{ $num($rangeDays) }} {{ $text('days', 'ថ្ងៃ') }}) @endif
-            · {{ $text('Balances as of', 'សមតុល្យគិតត្រឹម') }} <strong>{{ $range['as_of']->toDateString() }}</strong>
-        </div>
+        <div class="lcr-sub">{{ $text('New loans, repayments, portfolio and customer quality per branch', 'កម្ចីថ្មី ការសងប្រាក់ ផលប័ត្រ និងគុណភាពភ្ញៀវ តាមសាខា') }}</div>
     </div>
     <div>
         <a href="{{ route('loan-management.reports.customers.export', $query) }}" class="btn btn-success"><i class="fa fa-download" aria-hidden="true"></i> {{ $text('Branch summary CSV', 'ទាញយកសង្ខេបសាខា CSV') }}</a>
     </div>
 </div>
 
-<form method="GET" action="{{ route('loan-management.reports.customers') }}" class="lcr-filters" id="lcrFilters">
+<form method="GET" action="{{ route('loan-management.reports.customers') }}" class="lcr-filter" id="lcrFilters">
     <input type="hidden" name="period" id="lcrPeriod" value="{{ $filters['period'] }}">
-    <div>
-        <label>{{ $text('Report by', 'បង្ហាញតាម') }}</label>
-        <div class="lcr-mode" role="tablist" aria-label="{{ $text('Report by', 'បង្ហាញតាម') }}">
-            <button type="button" role="tab" data-lcr-mode="period" aria-selected="{{ $isRange ? 'false' : 'true' }}" class="{{ $isRange ? '' : 'on' }}">
-                <i class="fa fa-calendar-o" aria-hidden="true"></i> {{ $text('Period', 'រយៈពេល') }}
-            </button>
-            <button type="button" role="tab" data-lcr-mode="range" aria-selected="{{ $isRange ? 'true' : 'false' }}" class="{{ $isRange ? 'on' : '' }}">
-                <i class="fa fa-calendar" aria-hidden="true"></i> {{ $text('Date range', 'ចន្លោះកាលបរិច្ឆេទ') }}
-            </button>
+    <div class="lcr-filter__head">
+        <span class="lcr-filter__title"><i class="fa fa-sliders" aria-hidden="true"></i>{{ $text('Filters', 'តម្រង') }}</span>
+        <a href="{{ route('loan-management.reports.customers') }}" class="lcr-filter__reset"><i class="fa fa-undo" aria-hidden="true"></i> {{ $text('Reset', 'កំណត់ឡើងវិញ') }}</a>
+    </div>
+
+    <div class="lcr-filter__body">
+        <div class="lcr-field">
+            <span class="lcr-field__label" id="lcrModeLabel">{{ $text('Report by', 'បង្ហាញតាម') }}</span>
+            <div class="lcr-seg" role="tablist" aria-labelledby="lcrModeLabel">
+                <button type="button" role="tab" data-lcr-mode="period" aria-selected="{{ $isRange ? 'false' : 'true' }}" class="{{ $isRange ? '' : 'on' }}"><i class="fa fa-calendar-o" aria-hidden="true"></i>{{ $text('Period', 'រយៈពេល') }}</button>
+                <button type="button" role="tab" data-lcr-mode="range" aria-selected="{{ $isRange ? 'true' : 'false' }}" class="{{ $isRange ? 'on' : '' }}"><i class="fa fa-calendar" aria-hidden="true"></i>{{ $text('Date range', 'ចន្លោះកាលបរិច្ឆេទ') }}</button>
+            </div>
+        </div>
+
+        {{-- Period mode: a day, week, month or year --}}
+        <div class="lcr-field lcr-when-period" @if($isRange) hidden @endif>
+            <span class="lcr-field__label" id="lcrPeriodLabel">{{ $text('Period', 'រយៈពេល') }}</span>
+            <div class="lcr-seg" role="group" aria-labelledby="lcrPeriodLabel">
+                @foreach($periods as $key => $label)
+                    <button type="button" class="{{ $filters['period'] === $key ? 'on' : '' }}" data-lcr-period="{{ $key }}" aria-pressed="{{ $filters['period'] === $key ? 'true' : 'false' }}">{{ $label }}</button>
+                @endforeach
+            </div>
+        </div>
+        <div class="lcr-field lcr-when-period" @if($isRange) hidden @endif>
+            <label for="lcrDate" id="lcrDateLabel">{{ $dateLabels[$filters['period']] ?? $dateLabels['date'] }}</label>
+            <div class="lcr-stepper">
+                <a href="{{ $prevUrl }}" class="lcr-step lcr-step--prev" title="{{ $prevTitle }}" aria-label="{{ $prevTitle }}"><i class="fa fa-chevron-left" aria-hidden="true"></i></a>
+                <input id="lcrDate" name="date" class="form-control lcr-date" type="{{ $dateInput }}" value="{{ $dateValue }}"
+                       @if($dateInput === 'number') min="2000" max="2100" step="1" @endif @if($isRange) disabled @endif>
+                @if($nextUrl)<a href="{{ $nextUrl }}" class="lcr-step lcr-step--next" title="{{ $nextTitle }}" aria-label="{{ $nextTitle }}"><i class="fa fa-chevron-right" aria-hidden="true"></i></a>@else<span class="lcr-step lcr-step--next is-off" aria-hidden="true"><i class="fa fa-chevron-right"></i></span>@endif
+            </div>
+        </div>
+
+        {{-- Date range mode: from - to --}}
+        <div class="lcr-field lcr-when-range" @if(! $isRange) hidden @endif>
+            <label for="lcrRangePicker">{{ $text('Date range', 'ចន្លោះកាលបរិច្ឆេទ') }}</label>
+            <div class="lcr-stepper">
+                <a href="{{ $prevUrl }}" class="lcr-step lcr-step--prev" title="{{ $prevTitle }}" aria-label="{{ $prevTitle }}"><i class="fa fa-chevron-left" aria-hidden="true"></i></a>
+                <div class="lcr-input lcr-input--range lcr-range-picker" hidden>
+                    <i class="fa fa-calendar" aria-hidden="true"></i>
+                    <input id="lcrRangePicker" type="text" class="form-control" readonly autocomplete="off" placeholder="{{ $text('Choose dates', 'ជ្រើសរើសកាលបរិច្ឆេទ') }}">
+                    <i class="fa fa-angle-down" aria-hidden="true"></i>
+                </div>
+                <div class="lcr-range-native">
+                    <input id="lcrFrom" name="from" type="date" class="form-control" value="{{ $filters['from'] }}" aria-label="{{ $text('From', 'ពី') }}" @if(! $isRange) disabled @endif>
+                    <span aria-hidden="true">→</span>
+                    <input id="lcrTo" name="to" type="date" class="form-control" value="{{ $filters['to'] }}" aria-label="{{ $text('To', 'ដល់') }}" @if(! $isRange) disabled @endif>
+                </div>
+                @if($nextUrl)<a href="{{ $nextUrl }}" class="lcr-step lcr-step--next" title="{{ $nextTitle }}" aria-label="{{ $nextTitle }}"><i class="fa fa-chevron-right" aria-hidden="true"></i></a>@else<span class="lcr-step lcr-step--next is-off" aria-hidden="true"><i class="fa fa-chevron-right"></i></span>@endif
+            </div>
+        </div>
+
+        <div class="lcr-field">
+            <label for="lcrBranch">{{ $text('Branch', 'សាខា') }}</label>
+            <div class="lcr-input lcr-input--branch">
+                <i class="fa fa-building-o" aria-hidden="true"></i>
+                <select id="lcrBranch" name="branch" class="form-control">
+                    @if(count($branches) > 1)
+                        <option value="">{{ $text('All branches', 'គ្រប់សាខា') }}</option>
+                    @endif
+                    @foreach($branches as $id => $name)
+                        <option value="{{ $id }}" @selected((int) $branch === (int) $id)>{{ $name }}</option>
+                    @endforeach
+                </select>
+            </div>
+        </div>
+
+        <div class="lcr-field lcr-field--actions">
+            <button type="submit" class="btn btn-primary lcr-apply"><i class="fa fa-search" aria-hidden="true"></i> {{ $text('Show', 'បង្ហាញ') }}</button>
         </div>
     </div>
 
-    {{-- Period mode: a day, week, month or year --}}
-    <div class="lcr-when-period" @if($isRange) hidden @endif>
-        <label>{{ $text('Period', 'រយៈពេល') }}</label>
-        <div class="btn-group lcr-periods" role="group" aria-label="{{ $text('Period', 'រយៈពេល') }}">
-            @foreach($periods as $key => $label)
-                <button type="button" class="btn btn-sm {{ $filters['period'] === $key ? 'btn-primary' : 'btn-default' }}" data-lcr-period="{{ $key }}" aria-pressed="{{ $filters['period'] === $key ? 'true' : 'false' }}">{{ $label }}</button>
-            @endforeach
-        </div>
-    </div>
-    <div class="lcr-when-period" @if($isRange) hidden @endif>
-        <label for="lcrDate" id="lcrDateLabel">{{ $dateLabels[$filters['period']] ?? $dateLabels['date'] }}</label>
-        <input id="lcrDate" name="date" class="form-control input-sm" type="{{ $dateInput }}" value="{{ $dateValue }}"
-               @if($dateInput === 'number') min="2000" max="2100" step="1" @endif @if($isRange) disabled @endif>
-    </div>
-
-    {{-- Date range mode: from - to --}}
-    <div class="lcr-when-range" @if(! $isRange) hidden @endif>
-        <label for="lcrRangePicker">{{ $text('Date range', 'ចន្លោះកាលបរិច្ឆេទ') }}</label>
-        <div class="lcr-range-picker" hidden>
-            <i class="fa fa-calendar" aria-hidden="true"></i>
-            <input id="lcrRangePicker" type="text" class="form-control input-sm" readonly autocomplete="off"
-                   placeholder="{{ $text('Choose dates', 'ជ្រើសរើសកាលបរិច្ឆេទ') }}">
-            <i class="fa fa-caret-down" aria-hidden="true"></i>
-        </div>
-        <div class="lcr-range-native">
-            <input id="lcrFrom" name="from" type="date" class="form-control input-sm" value="{{ $filters['from'] }}" aria-label="{{ $text('From', 'ពី') }}" @if(! $isRange) disabled @endif>
-            <span>→</span>
-            <input id="lcrTo" name="to" type="date" class="form-control input-sm" value="{{ $filters['to'] }}" aria-label="{{ $text('To', 'ដល់') }}" @if(! $isRange) disabled @endif>
-        </div>
-    </div>
-
-    <div>
-        <label for="lcrBranch">{{ $text('Branch', 'សាខា') }}</label>
-        <select id="lcrBranch" name="branch" class="form-control input-sm">
-            @if(count($branches) > 1)
-                <option value="">{{ $text('All branches', 'គ្រប់សាខា') }}</option>
-            @endif
-            @foreach($branches as $id => $name)
-                <option value="{{ $id }}" @selected((int) $branch === (int) $id)>{{ $name }}</option>
-            @endforeach
-        </select>
-    </div>
-    <div class="lcr-actions">
-        <button type="submit" class="btn btn-primary btn-sm"><i class="fa fa-search" aria-hidden="true"></i> {{ $text('Show', 'បង្ហាញ') }}</button>
-        <div class="btn-group" role="group" aria-label="{{ $text('Move period', 'ប្តូររយៈពេល') }}">
-            <a href="{{ $prevUrl }}" class="btn btn-default btn-sm" title="{{ $isRange ? $text('Previous '.$rangeDays.' days', $rangeDays.' ថ្ងៃមុន') : $text('Previous', 'មុន') }}"><i class="fa fa-chevron-left" aria-hidden="true"></i><span class="sr-only">{{ $text('Previous', 'មុន') }}</span></a>
-            @if($nextUrl)
-                <a href="{{ $nextUrl }}" class="btn btn-default btn-sm" title="{{ $isRange ? $text('Next '.$rangeDays.' days', $rangeDays.' ថ្ងៃបន្ទាប់') : $text('Next', 'បន្ទាប់') }}"><i class="fa fa-chevron-right" aria-hidden="true"></i><span class="sr-only">{{ $text('Next', 'បន្ទាប់') }}</span></a>
-            @else
-                <span class="btn btn-default btn-sm disabled" aria-disabled="true"><i class="fa fa-chevron-right" aria-hidden="true"></i></span>
-            @endif
-        </div>
+    <div class="lcr-filter__foot">
+        <span>{{ $text('Showing', 'កំពុងបង្ហាញ') }}:</span>
+        <span class="lcr-chip"><i class="fa {{ $isRange ? 'fa-calendar' : 'fa-calendar-o' }}" aria-hidden="true"></i>{{ $periodTitle }} · {{ $range['label'] }}</span>
+        @if($rangeDays > 1)<span class="lcr-chip lcr-chip--muted">{{ $num($rangeDays) }} {{ $text('days', 'ថ្ងៃ') }}</span>@endif
+        <span class="lcr-chip"><i class="fa fa-building-o" aria-hidden="true"></i>{{ $branch !== null ? ($branches[$branch] ?? '#'.$branch) : $text('All branches', 'គ្រប់សាខា') }}</span>
+        <span class="lcr-filter__asof">{{ $text('Balances as of', 'សមតុល្យគិតត្រឹម') }} <strong>{{ $range['as_of']->format('d/m/Y') }}</strong></span>
     </div>
 </form>
 
@@ -662,7 +711,7 @@
         periodInput.value = p;
         each('[data-lcr-period]', function (o) {
             var on = o.getAttribute('data-lcr-period') === p;
-            o.className = 'btn btn-sm ' + (on ? 'btn-primary' : 'btn-default');
+            o.classList.toggle('on', on);
             o.setAttribute('aria-pressed', on ? 'true' : 'false');
         });
         dateLabel.textContent = filterText[p] || filterText.date;
