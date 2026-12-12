@@ -12,6 +12,19 @@ class SkuSalePriceService
 {
     public function context(int $business, int $variation, int $transaction, array $locations, $user, bool $lock = false): array
     {
+        [$sale, $all] = $this->editableSale($business, $transaction, $locations, $user, $lock);
+        $lines = $all->where('variation_id', $variation)->filter(fn ($line) => $line->parent_sell_line_id === null)->values();
+        abort_if($lines->isEmpty(), 404);
+
+        return [$sale, $lines];
+    }
+
+    /**
+     * A final sale this user may edit from SKU history, with all of its lines.
+     * Refuses synced invoices, sales past the edit period and sales with returns.
+     */
+    public function editableSale(int $business, int $transaction, array $locations, $user, bool $lock = false): array
+    {
         abort_unless($user->can('stock_inventory.view') && $user->can('sell.update'), 403);
         $query = DB::table('transactions')->where('business_id', $business)->whereIn('location_id', $locations)
             ->where('type', 'sell')->where('status', 'final')->where('id', $transaction)
@@ -31,12 +44,10 @@ class SkuSalePriceService
         abort_if($days !== null && Carbon::parse($sale->transaction_date)->addDays((int) $days)->lt(today()), 422, 'The sale is outside the allowed editing period.');
         $query = DB::table('transaction_sell_lines')->where('transaction_id', $transaction)->orderBy('id');
         $all = ($lock ? $query->lockForUpdate() : $query)->get();
-        $lines = $all->where('variation_id', $variation)->filter(fn ($line) => $line->parent_sell_line_id === null)->values();
-        abort_if($lines->isEmpty(), 404);
         abort_if($all->contains(fn ($line) => (float) $line->quantity_returned > 0)
             || DB::table('transactions')->where('business_id', $business)->where('type', 'sell_return')->where('return_parent_id', $transaction)->exists(), 422, 'This sale has returns. Edit the sale and its returns together.');
 
-        return [$sale, $lines];
+        return [$sale, $all];
     }
 
     public function version($sale, $lines): string
@@ -83,29 +94,7 @@ class SkuSalePriceService
                     'unit_price_inc_tax' => $inclusive, 'updated_at' => now(),
                 ]);
             }
-            $oldSubtotal = (float) $sale->total_before_tax;
-            $subtotal = round($oldSubtotal + $delta, 4);
-            $discountFor = fn ($amount) => $sale->discount_type === 'percentage' ? $amount * (float) $sale->discount_amount / 100 : (float) $sale->discount_amount;
-            $oldDiscount = $discountFor($oldSubtotal); $discount = $discountFor($subtotal);
-            $reward = (float) ($sale->rp_redeemed_amount ?? 0);
-            abort_if($subtotal - $discount - $reward < -.00001, 422, 'Unit price must cover the existing invoice discounts.');
-            $oldTaxable = $oldSubtotal - $oldDiscount - $reward;
-            $rate = $oldTaxable > 0 ? (float) $sale->tax_amount / $oldTaxable : 0;
-            if ($oldTaxable <= 0 && !empty($sale->tax_id)) {
-                $rate = (float) DB::table('tax_rates')->where('business_id', $business)->where('id', $sale->tax_id)->value('amount') / 100;
-            }
-            $tax = round(($subtotal - $discount - $reward) * $rate, 4);
-            $packingDelta = in_array($sale->packing_charge_type ?? '', ['percent', 'percentage'], true) ? $delta * (float) $sale->packing_charge / 100 : 0;
-            $unrounded = (float) $sale->final_total - (float) ($sale->round_off_amount ?? 0) + $delta - ($discount - $oldDiscount) + ($tax - (float) $sale->tax_amount) + $packingDelta;
-            $settings = DB::table('business')->where('id', $business)->value('pos_settings');
-            $settings = is_string($settings) ? json_decode($settings, true) : (array) $settings;
-            $multiple = (float) ($settings['amount_rounding_method'] ?? 0);
-            $final = round($multiple > 0 ? round($unrounded / $multiple, 0, PHP_ROUND_HALF_UP) * $multiple : $unrounded, 4);
-            abort_if($final < 0, 422, 'The invoice total cannot be negative.');
-            $paid = (float) DB::table('transaction_payments')->where('transaction_id', $transaction)
-                ->selectRaw('COALESCE(SUM(CASE WHEN is_return = 0 THEN amount ELSE -amount END), 0) as paid')->value('paid');
-            $updates = ['total_before_tax' => $subtotal, 'tax_amount' => $tax, 'final_total' => $final,
-                'round_off_amount' => round($final - $unrounded, 4), 'payment_status' => $final <= $paid ? 'paid' : ($paid > 0 ? 'partial' : 'due'), 'updated_at' => now()];
+            $updates = $this->totalsAfterLineChange($business, $sale, $delta);
             DB::table('transactions')->where('id', $transaction)->update($updates);
             SmartStockActionLog::create(['user_id' => $user->id, 'user_name' => $user->username, 'business_id' => $business, 'location_id' => $sale->location_id,
                 'module_name' => 'SmartStockInventory', 'table_name' => 'transactions', 'record_id' => $transaction,
@@ -114,5 +103,39 @@ class SkuSalePriceService
                 'reason' => 'SKU history unit price update', 'ip_address' => $ip]);
             SellCreatedOrModified::dispatch(Transaction::findOrFail($transaction));
         });
+    }
+
+    /**
+     * New invoice totals after the line subtotals (incl. item tax) changed by $delta.
+     * Keeps the invoice discount, order tax rate, packing charge and rounding rules.
+     */
+    public function totalsAfterLineChange(int $business, $sale, float $delta): array
+    {
+        $transaction = (int) $sale->id;
+        $oldSubtotal = (float) $sale->total_before_tax;
+        $subtotal = round($oldSubtotal + $delta, 4);
+        $discountFor = fn ($amount) => $sale->discount_type === 'percentage' ? $amount * (float) $sale->discount_amount / 100 : (float) $sale->discount_amount;
+        $oldDiscount = $discountFor($oldSubtotal); $discount = $discountFor($subtotal);
+        $reward = (float) ($sale->rp_redeemed_amount ?? 0);
+        abort_if($subtotal - $discount - $reward < -.00001, 422, 'Unit price must cover the existing invoice discounts.');
+        $oldTaxable = $oldSubtotal - $oldDiscount - $reward;
+        $rate = $oldTaxable > 0 ? (float) $sale->tax_amount / $oldTaxable : 0;
+        if ($oldTaxable <= 0 && !empty($sale->tax_id)) {
+            $rate = (float) DB::table('tax_rates')->where('business_id', $business)->where('id', $sale->tax_id)->value('amount') / 100;
+        }
+        $tax = round(($subtotal - $discount - $reward) * $rate, 4);
+        $packingDelta = in_array($sale->packing_charge_type ?? '', ['percent', 'percentage'], true) ? $delta * (float) $sale->packing_charge / 100 : 0;
+        $unrounded = (float) $sale->final_total - (float) ($sale->round_off_amount ?? 0) + $delta - ($discount - $oldDiscount) + ($tax - (float) $sale->tax_amount) + $packingDelta;
+        $settings = DB::table('business')->where('id', $business)->value('pos_settings');
+        $settings = is_string($settings) ? json_decode($settings, true) : (array) $settings;
+        $multiple = (float) ($settings['amount_rounding_method'] ?? 0);
+        $final = round($multiple > 0 ? round($unrounded / $multiple, 0, PHP_ROUND_HALF_UP) * $multiple : $unrounded, 4);
+        abort_if($final < 0, 422, 'The invoice total cannot be negative.');
+        $paid = (float) DB::table('transaction_payments')->where('transaction_id', $transaction)
+            ->selectRaw('COALESCE(SUM(CASE WHEN is_return = 0 THEN amount ELSE -amount END), 0) as paid')->value('paid');
+        $updates = ['total_before_tax' => $subtotal, 'tax_amount' => $tax, 'final_total' => $final,
+            'round_off_amount' => round($final - $unrounded, 4), 'payment_status' => $final <= $paid ? 'paid' : ($paid > 0 ? 'partial' : 'due'), 'updated_at' => now()];
+
+        return $updates;
     }
 }

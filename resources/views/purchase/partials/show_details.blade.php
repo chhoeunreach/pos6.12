@@ -172,6 +172,7 @@
           </thead>
           @php 
             $total_before_tax = 0.00;
+            $skuLineVariation = class_exists(\Modules\SmartStockInventory\Support\SkuLineActions::class) ? \Modules\SmartStockInventory\Support\SkuLineActions::variation($purchase) : null;
           @endphp
           @foreach($purchase->purchase_lines as $purchase_line)
             <tr>
@@ -253,7 +254,11 @@
               </td>
               @endif
               @endif
-              <td class="text-right"><span class="display_currency" data-currency_symbol="true">{{ $purchase_line->purchase_price_inc_tax * $purchase_line->quantity }}</span></td>
+              <td class="text-right"><span class="display_currency" data-currency_symbol="true">{{ $purchase_line->purchase_price_inc_tax * $purchase_line->quantity }}</span>
+                @if($skuLineVariation)
+                  @include('smartstockinventory::sku.partials.line_delete', ['transaction' => $purchase, 'variation' => $skuLineVariation, 'line' => $purchase_line, 'name' => $purchase_line->product->name])
+                @endif
+              </td>
             </tr>
             @php 
               $total_before_tax += ($purchase_line->quantity * $purchase_line->purchase_price);
@@ -261,6 +266,9 @@
           @endforeach
         </table>
       </div>
+      @if($skuLineVariation)
+        @include('smartstockinventory::sku.partials.line_add', ['transaction' => $purchase, 'variation' => $skuLineVariation])
+      @endif
     </div>
   </div>
   <br>

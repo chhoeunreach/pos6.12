@@ -187,6 +187,62 @@
     </div></div>
 </div>
 @endcan
+@if(\Modules\SmartStockInventory\Support\SkuPermissions::allows(auth()->user(), 'edit_purchase_lines') || \Modules\SmartStockInventory\Support\SkuPermissions::allows(auth()->user(), 'edit_sale_lines'))
+<style>#sku-line-add-modal, #sku-line-delete-modal { z-index: 1060; }</style>
+<div class="modal fade" id="sku-line-delete-modal" tabindex="-1" role="dialog" aria-labelledby="sku-line-delete-title">
+    <div class="modal-dialog modal-sm" role="document"><div class="modal-content">
+        <form id="sku-line-delete-form" method="post">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+                <h4 class="modal-title" id="sku-line-delete-title">Delete this line?</h4>
+            </div>
+            <div class="modal-body">
+                <p class="text-muted" id="sku-line-delete-help"></p>
+                <div id="sku-line-delete-error" class="alert alert-danger" role="alert" style="display:none"></div>
+                <div id="sku-line-delete-guide" class="well well-sm" style="display:none">
+                    <strong>This line's stock is used by:</strong>
+                    <ul id="sku-line-delete-links" style="padding-left:18px;margin:4px 0 8px"></ul>
+                    <strong>How to fix it:</strong>
+                    <ol id="sku-line-delete-steps" style="padding-left:18px;margin:4px 0 0"></ol>
+                    <div id="sku-line-delete-late" style="display:none;margin-top:8px">
+                        <strong>In stock, but received later (cannot be used):</strong>
+                        <ul style="padding-left:18px;margin:4px 0 0"></ul>
+                    </div>
+                </div>
+                <div class="form-group"><label for="sku-line-delete-reason">Reason</label><input id="sku-line-delete-reason" name="reason" class="form-control" maxlength="500" required></div>
+                <div class="form-group" id="sku-line-delete-move" style="display:none">
+                    <label for="sku-line-delete-target">Change the linked sale / transfer to this in-stock lot</label>
+                    <select id="sku-line-delete-target" class="form-control"></select>
+                    <p class="help-block">Use this when this line was bought by mistake and the stock really came from another lot. A sale then shows that lot number and takes its cost; a transfer keeps its price and, if it picked this lot, the receiving branch gets the new lot number.</p>
+                </div>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-default" data-dismiss="modal">Cancel</button><button type="button" class="btn btn-warning" id="sku-line-delete-unsold" style="display:none"></button><button type="button" class="btn btn-danger" id="sku-line-delete-move-btn" style="display:none"></button><button type="submit" class="btn btn-danger" id="sku-line-delete-save">Delete Line</button></div>
+        </form>
+    </div></div>
+</div>
+<div class="modal fade" id="sku-line-add-modal" tabindex="-1" role="dialog" aria-labelledby="sku-line-add-title">
+    <div class="modal-dialog" role="document"><div class="modal-content">
+        <form id="sku-line-add-form" method="post">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+                <h4 class="modal-title" id="sku-line-add-title">Quick Add Line</h4>
+            </div>
+            <div class="modal-body">
+                <p class="text-muted" id="sku-line-add-help"></p>
+                <div id="sku-line-add-error" class="alert alert-danger" role="alert" style="display:none"></div>
+                <div class="form-group"><label for="sku-line-add-qty">Quantity (<span id="sku-line-add-unit"></span>)</label><input id="sku-line-add-qty" name="quantity" type="number" step="any" min="0" class="form-control" required></div>
+                <div class="form-group"><label for="sku-line-add-price" id="sku-line-add-price-label">Unit Price</label><input id="sku-line-add-price" name="unit_price" type="number" step="any" min="0" class="form-control" required></div>
+                <div class="sku-line-add-purchase-only">
+                    <div class="form-group"><label for="sku-line-add-lot">Lot Number (optional)</label><input id="sku-line-add-lot" name="lot_number" class="form-control" maxlength="191"></div>
+                    <div class="form-group"><label for="sku-line-add-exp">Expiry Date (optional)</label><input id="sku-line-add-exp" name="exp_date" type="date" class="form-control"></div>
+                </div>
+                <div class="form-group"><label for="sku-line-add-reason">Reason</label><input id="sku-line-add-reason" name="reason" class="form-control" maxlength="500" required></div>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-default" data-dismiss="modal">Cancel</button><button type="submit" class="btn btn-success" id="sku-line-add-save">Add Line</button></div>
+        </form>
+    </div></div>
+</div>
+@endif
 @if($skuCanEditCosts)
     @include('purchase.partials.lot_price_modal', ['costEditorId' => 'sku-purchase-cost-modal', 'costEditorLabels' => ['shared' => 'Updates the linked receipt cost for all related transactions. Prices include item tax.']])
     @include('purchase.partials.lot_price_modal', ['costEditorId' => 'sku-before-cost-modal', 'costEditorLabels' => ['title' => 'Unit Cost (Before Discount)', 'shared' => 'Updates the linked receipt cost for all related transactions, before item discount and item tax. Existing discount and tax rates are retained.']])
@@ -415,6 +471,125 @@ $(function () {
         trigger: '.sku-before-cost',
         saved: function () { skuHistoryTable.ajax.reload(null, false); }
     });
+    // ---- Quick Add / Quick Delete lines inside the Purchase / Sale details popup
+    var lastDetailsUrl = null;
+    $(document).on('click', '#sku_history_table .btn-modal', function () { lastDetailsUrl = $(this).data('href'); });
+    function afterLineChange(message) {
+        toastr.success(message);
+        skuHistoryTable.ajax.reload(null, false);
+        if (lastDetailsUrl && $('.view_modal').is(':visible')) {
+            $.get(lastDetailsUrl, function (html) {
+                $('.view_modal').html(html);
+                __currency_convert_recursively($('.view_modal'));
+            }, 'html');
+        }
+    }
+    function lineErrorText(xhr, fallback) {
+        var response = xhr.responseJSON || {};
+        var messages = response.errors ? [].concat.apply([], Object.values(response.errors)) : [];
+        return messages.join(' ') || response.message || response.msg || (xhr.status === 403 ? 'You do not have permission for this change.' : fallback);
+    }
+    $(document).on('click', '.sku-line-add', function () {
+        var button = $(this);
+        var isPurchase = button.attr('data-kind') === 'purchase';
+        $('#sku-line-add-form').attr('action', button.attr('data-url'))[0].reset();
+        $('#sku-line-add-title').text(isPurchase ? 'Quick Add Purchase Line' : 'Quick Add Sale Line');
+        $('#sku-line-add-help').text('Adds a new line of ' + button.attr('data-name') + '. Tax' + (isPurchase ? ' and discount %' : ' and line discount') + ' are copied from its existing line. ' + (isPurchase ? 'Stock increases now.' : 'Stock is taken from the oldest lots first (FIFO).') + ' Invoice totals and payment status update automatically.');
+        $('#sku-line-add-unit').text(button.attr('data-unit') || 'base unit');
+        $('#sku-line-add-price-label').text(isPurchase ? 'Unit Cost (Before Discount, per base unit)' : 'Unit Price (Before Discount, per base unit)');
+        $('#sku-line-add-price').val(button.attr('data-price'));
+        $('.sku-line-add-purchase-only').toggle(isPurchase);
+        $('.sku-line-add-purchase-only input').prop('disabled', !isPurchase);
+        $('#sku-line-add-error').hide().text('');
+        $('#sku-line-add-save').prop('disabled', false);
+        $('#sku-line-add-modal').modal('show');
+    });
+    $('#sku-line-add-modal').on('shown.bs.modal', function () { $('#sku-line-add-qty').focus(); })
+        .on('hidden.bs.modal', function () { if ($('.modal.in').length) $('body').addClass('modal-open'); });
+    $('#sku-line-add-form').on('submit', function (event) {
+        event.preventDefault();
+        var form = $(this);
+        $('#sku-line-add-save').prop('disabled', true);
+        $('#sku-line-add-error').hide();
+        $.ajax({ url: form.attr('action'), type: 'POST', data: form.serialize() + '&_token=' + encodeURIComponent($('meta[name="csrf-token"]').attr('content')), dataType: 'json' })
+            .done(function (result) {
+                $('#sku-line-add-modal').modal('hide');
+                afterLineChange(result.msg || 'Line added.');
+            })
+            .fail(function (xhr) {
+                $('#sku-line-add-error').text(lineErrorText(xhr, 'Unable to add the line.')).show();
+                $('#sku-line-add-save').prop('disabled', false);
+            });
+    });
+    // A Bootstrap modal (not swal): the details popup traps focus, and only a newer modal can take it.
+    $(document).on('click', '.sku-line-delete', function () {
+        var button = $(this);
+        $('#sku-line-delete-form').attr('action', button.attr('data-url'))[0].reset();
+        $('#sku-line-delete-help').text('Removes the ' + button.attr('data-name') + ' line only. Stock and invoice totals are adjusted.');
+        $('#sku-line-delete-error').hide().text('');
+        $('#sku-line-delete-save').prop('disabled', false).show();
+        $('#sku-line-delete-unsold, #sku-line-delete-move-btn, #sku-line-delete-move, #sku-line-delete-guide').hide();
+        $('#sku-line-delete-modal .modal-dialog').removeClass('modal-lg').addClass('modal-sm');
+        $('#sku-line-delete-unsold, #sku-line-delete-move-btn').prop('disabled', false);
+        $('#sku-line-delete-modal').modal('show');
+    });
+    $('#sku-line-delete-modal').on('shown.bs.modal', function () { $('#sku-line-delete-reason').focus(); })
+        .on('hidden.bs.modal', function () { if ($('.modal.in').length) $('body').addClass('modal-open'); });
+    var deleteButtons = '#sku-line-delete-save, #sku-line-delete-unsold, #sku-line-delete-move-btn';
+    function submitLineDelete(mode) {
+        var form = $('#sku-line-delete-form');
+        var reason = $.trim($('#sku-line-delete-reason').val() || '');
+        if (!reason) { $('#sku-line-delete-error').text('A reason is required to delete a line.').show(); return; }
+        var data = { _method: 'DELETE', reason: reason, mode: mode, _token: $('meta[name="csrf-token"]').attr('content') };
+        if (mode === 'move') {
+            data.target_line = $('#sku-line-delete-target').val();
+            if (!data.target_line) { $('#sku-line-delete-error').text('Choose the lot to move the used stock to.').show(); return; }
+        }
+        $(deleteButtons).prop('disabled', true);
+        $('#sku-line-delete-error').hide();
+        $.ajax({ url: form.attr('action'), type: 'POST', dataType: 'json', data: data })
+            .done(function (result) {
+                $('#sku-line-delete-modal').modal('hide');
+                afterLineChange(result.msg || 'Line deleted.');
+            })
+            .fail(function (xhr) {
+                var response = xhr.responseJSON || {};
+                $('#sku-line-delete-error').text(lineErrorText(xhr, 'Unable to delete the line.')).show();
+                $(deleteButtons).prop('disabled', false);
+                // The whole line cannot go: offer what the server says is possible instead.
+                if (response.unsold_qty || (response.move_targets && response.move_targets.length)) {
+                    $('#sku-line-delete-save').hide();
+                }
+                var links = response.links || [], steps = response.steps || [], late = response.late_lots || [];
+                if (links.length || steps.length) {
+                    var linkList = $('#sku-line-delete-links').empty();
+                    $.each(links, function (i, link) {
+                        linkList.append($('<li>').text(link.label + ' ').append($('<a target="_blank" rel="noopener">').attr('href', link.url).text(link.action + ' ↗')));
+                    });
+                    if (!links.length) linkList.append($('<li class="text-muted">').text('No sale or transfer link (returned to supplier or used in production).'));
+                    var stepList = $('#sku-line-delete-steps').empty();
+                    $.each(steps, function (i, step) { stepList.append($('<li>').text(step)); });
+                    var lateList = $('#sku-line-delete-late ul').empty();
+                    $.each(late, function (i, lot) { lateList.append($('<li>').text(lot)); });
+                    $('#sku-line-delete-late').toggle(late.length > 0);
+                    $('#sku-line-delete-guide').show();
+                    $('#sku-line-delete-modal .modal-dialog').removeClass('modal-sm').addClass('modal-lg');
+                }
+                if (response.unsold_qty) {
+                    $('#sku-line-delete-unsold').text('Remove the ' + Number(response.unsold_qty) + ' unsold only').show();
+                }
+                if (response.move_targets && response.move_targets.length) {
+                    var select = $('#sku-line-delete-target').empty();
+                    $.each(response.move_targets, function (i, target) { select.append($('<option>').val(target.id).text(target.label)); });
+                    $('#sku-line-delete-move').show();
+                    $('#sku-line-delete-move-btn').text('Move ' + Number(response.move_qty) + ' used & delete line').show();
+                }
+            });
+    }
+    $('#sku-line-delete-form').on('submit', function (event) { event.preventDefault(); submitLineDelete('whole'); });
+    $('#sku-line-delete-unsold').on('click', function () { submitLineDelete('unsold'); });
+    $('#sku-line-delete-move-btn').on('click', function () { submitLineDelete('move'); });
+
     $(document).on('click', '.sku-quick-lot', function () {
         var button = $(this);
         $('#sku-lot-form').attr('action', button.attr('data-url'));

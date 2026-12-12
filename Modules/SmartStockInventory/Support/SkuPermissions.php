@@ -14,6 +14,8 @@ class SkuPermissions
         'update_lot' => ['stock_inventory.view', 'stock_inventory.update'],
         'update_cost' => ['stock_inventory.view', 'view_purchase_price', 'purchase.update'],
         'update_sale_price' => ['stock_inventory.view', 'sell.update'],
+        'edit_purchase_lines' => ['stock_inventory.view', 'purchase.update'],
+        'edit_sale_lines' => ['stock_inventory.view', 'sell.update'],
     ];
 
     public const ROUTES = [
@@ -22,6 +24,8 @@ class SkuPermissions
         'ssi.sku.lot.update' => 'update_lot',
         'ssi.sku.cost.edit' => 'update_cost', 'ssi.sku.cost.update' => 'update_cost',
         'ssi.sku.sale_price.edit' => 'update_sale_price', 'ssi.sku.sale_price.update' => 'update_sale_price',
+        'ssi.sku.purchase_line.store' => 'edit_purchase_lines', 'ssi.sku.purchase_line.destroy' => 'edit_purchase_lines',
+        'ssi.sku.sale_line.store' => 'edit_sale_lines', 'ssi.sku.sale_line.destroy' => 'edit_sale_lines',
     ];
 
     public static function allows($user, string $action): bool

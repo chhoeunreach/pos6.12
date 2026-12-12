@@ -20,6 +20,10 @@
         <th>{{ __('sale.price_inc_tax') }}</th>
         <th>{{ __('sale.subtotal') }}</th>
     </tr>
+    @php
+        $skuLineVariation = empty($for_ledger) && empty($for_pdf) && class_exists(\Modules\SmartStockInventory\Support\SkuLineActions::class)
+            ? \Modules\SmartStockInventory\Support\SkuLineActions::variation($sell) : null;
+    @endphp
     @foreach($sell->sell_lines as $sell_line)
         <tr>
             <td>{{ $loop->iteration }}</td>
@@ -131,6 +135,9 @@
                 @else
                     <span class="display_currency" data-currency_symbol="true">{{ $sell_line->quantity * $sell_line->unit_price_inc_tax }}</span>
                 @endif
+                @if($skuLineVariation && $sell_line->parent_sell_line_id === null)
+                    @include('smartstockinventory::sku.partials.line_delete', ['transaction' => $sell, 'variation' => $skuLineVariation, 'line' => $sell_line, 'name' => $sell_line->product->name])
+                @endif
             </td>
         </tr>
         @if(!empty($sell_line->modifiers))
@@ -189,3 +196,6 @@
         @endif
     @endforeach
 </table>
+@if(!empty($skuLineVariation))
+    @include('smartstockinventory::sku.partials.line_add', ['transaction' => $sell, 'variation' => $skuLineVariation])
+@endif

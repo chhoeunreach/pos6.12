@@ -251,7 +251,7 @@ class SkuController extends BaseSmartStockController
                 default => null,
             };
             if ($transactionPath) {
-                $modalUrl = ssi_url($transactionPath . $txnId) . (in_array($type, ['purchase', 'opening_stock', 'production_purchase'], true) ? '?sku_history=1' : '');
+                $modalUrl = ssi_url($transactionPath . $txnId) . (in_array($type, ['purchase', 'opening_stock', 'production_purchase', 'sell'], true) ? '?sku_history=1&sku_variation=' . $variationId : '');
                 $refHtml = '<a href="#" class="btn-modal" data-href="' . e($modalUrl) . '" data-container=".view_modal" data-export-value="' . e($refText) . '">' . e($refText) . '</a>';
             } else {
                 $refHtml = '<span data-export-value="' . e($refText) . '">' . e($refText) . '</span>';
