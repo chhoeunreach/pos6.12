@@ -2217,10 +2217,21 @@ $(document).ready(function(){
             return;
         }
 
+        var reason = '';
+        if (newStatus === 'cancelled' || newStatus === 'rejected') {
+            reason = window.prompt(loanListText.reasonPrompt || 'Reason / មូលហេតុ:', '');
+            if (reason === null || $.trim(reason) === '') {
+                $select.val(oldStatus);
+                return;
+            }
+            reason = $.trim(reason);
+        }
+
         $select.prop('disabled', true);
         $.post(url, {
-            _token: $('meta[name=\"csrf-token\"]').attr('content'),
-            status: newStatus
+            _token: $('meta[name="csrf-token"]').attr('content'),
+            status: newStatus,
+            reason: reason
         }, function(){
             if (window.toastr) {
                 toastr.success(loanListText.statusUpdated);

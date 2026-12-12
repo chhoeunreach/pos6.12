@@ -10,6 +10,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+use Modules\LoanManagement\Support\LoanStatus;
 use Modules\LoanManagement\Services\LoanToPosPrefillService;
 use Yajra\DataTables\Facades\DataTables;
 
@@ -1343,23 +1345,29 @@ class LoanInstallmentListController extends Controller
                 return e($names[$id] ?? ($id ? 'Collector #'.$id : '-'));
             })
             ->editColumn('status', function ($r) {
-                $map = ['draft' => 'default', 'pending' => 'warning', 'approved' => 'info', 'active' => 'primary', 'completed' => 'success', 'rejected' => 'danger', 'cancelled' => 'default', 'defaulted' => 'danger'];
-                $status = strtolower((string) ($r->status ?? 'pending'));
-                $c = $map[$status] ?? 'default';
+                $status = $r->status ?? null;
+                $badge = '<span class="label label-'.LoanStatus::color($status).'">'.e(LoanStatus::label($status, false)).'</span>';
+
                 $user = auth()->user();
                 $canApprove = $user instanceof \Illuminate\Contracts\Auth\Authenticatable
                     && \Illuminate\Support\Facades\Gate::forUser($user)->allows('loan_management.approve');
 
                 if (! $canApprove) {
-                    return '<span class="label label-'.$c.'">'.ucfirst($status).'</span>';
+                    return $badge;
                 }
 
-                $options = '';
-                foreach (array_keys($map) as $value) {
-                    $options .= '<option value="'.e($value).'"'.($value === $status ? ' selected' : '').'>'.e(ucfirst($value)).'</option>';
+                $options = LoanStatus::manualOptions($status);
+                if (count($options) === 1) {
+                    return $badge;
                 }
 
-                return '<select class="form-control input-sm js-loan-status-select loan-status-select status-'.$c.'" data-original-status="'.e($status).'" data-url="'.route('loan-management.loans.status', $r->id, false).'" style="min-width:120px;">'.$options.'</select>';
+                $selected = LoanStatus::normalize($status);
+                $html = '';
+                foreach ($options as $value => $label) {
+                    $html .= '<option value="'.e($value).'"'.($value === $selected ? ' selected' : '').'>'.e($label).'</option>';
+                }
+
+                return '<select class="form-control input-sm js-loan-status-select loan-status-select status-'.LoanStatus::color($status).'" data-original-status="'.e($selected).'" data-url="'.route('loan-management.loans.status', $r->id, false).'" style="min-width:120px;">'.$html.'</select>';
             })
             ->orderColumn('next_due_date', function ($query, $order) use ($nextDueExpr) {
                 $direction = strtolower((string) $order) === 'asc' ? 'asc' : 'desc';
@@ -6128,7 +6136,7 @@ class LoanInstallmentListController extends Controller
     public function changeStatus(Request $request, int $loan)
     {
         $payload = $request->validate([
-            'status' => 'required|in:draft,pending,approved,active,completed,rejected,cancelled,defaulted,written_off,closed',
+            'status' => ['required', Rule::in(LoanStatus::ALL)],
             'reason' => 'nullable|string|max:1000',
         ]);
 
@@ -6144,50 +6152,34 @@ class LoanInstallmentListController extends Controller
             $lockedLoan = DB::connection('mysql_loan')->table('loans')->where('id', $loan)->lockForUpdate()->first();
             abort_if(! $lockedLoan || ! empty($lockedLoan->deleted_at), 404);
 
-            $from = strtolower(trim((string) ($lockedLoan->status ?? '')));
-            if ($from === '') {
-                $from = 'pending';
-            }
-
+            $from = LoanStatus::normalize($lockedLoan->status ?? null);
             if ($from === $to) {
                 return;
             }
-
-            $allowedTransitions = [
-                'draft' => ['pending', 'approved', 'active', 'cancelled'],
-                'pending' => ['draft', 'approved', 'active', 'rejected', 'cancelled'],
-                'approved' => ['active', 'pending', 'rejected', 'cancelled'],
-                'active' => ['defaulted', 'completed', 'closed', 'cancelled'],
-                'confirmed' => ['active', 'defaulted', 'completed', 'closed', 'cancelled'],
-                'overdue' => ['active', 'defaulted', 'completed', 'closed', 'cancelled'],
-                'defaulted' => ['active', 'completed', 'closed'],
-                'completed' => [],
-                'closed' => [],
-                'written_off' => [],
-                'cancelled' => [],
-                'rejected' => [],
-            ];
 
             if ($to === 'written_off') {
                 $errorMessage = 'Use the Write-off action to write off a loan.';
                 return;
             }
 
-            if (! in_array($to, $allowedTransitions[$from] ?? [], true)) {
-                $errorMessage = 'Status transition from '.$from.' to '.$to.' is not allowed.';
+            if (! LoanStatus::canManuallyChange($lockedLoan->status, $to)) {
+                $errorMessage = 'Changing '.LoanStatus::label($from).' to '.LoanStatus::label($to).' is not allowed here. Use the payment, pay-off, settlement or write-off action.';
+                return;
+            }
+
+            if (in_array($to, ['cancelled', 'rejected'], true) && $reason === '') {
+                $errorMessage = 'Please give a reason.';
                 return;
             }
 
             $balance = (float) ($lockedLoan->balance_amount ?? 0);
-            if (in_array($to, ['completed', 'closed'], true) && $balance > 0.01) {
+            if ($to === 'completed' && $balance > 0.01) {
                 $errorMessage = 'Loan still has an outstanding balance of $'.number_format($balance, 2).'. Record the payment or use Settlement first.';
                 return;
             }
 
-            if ($to === 'cancelled'
-                && in_array($from, ['active', 'confirmed', 'overdue', 'approved'], true)
-                && $this->loanHasPayments($loan)) {
-                $errorMessage = 'Loan already has payments; it cannot be cancelled. Use Settlement or Write-off.';
+            if ($to === 'cancelled' && $from === 'active' && $this->loanHasPayments($loan)) {
+                $errorMessage = 'Loan already has payments and cannot be cancelled. Use Settlement or Write-off.';
                 return;
             }
 
@@ -6196,7 +6188,7 @@ class LoanInstallmentListController extends Controller
                 'updated_at' => now(),
             ];
 
-            if (in_array($to, ['approved', 'active'], true) && in_array($from, ['draft', 'pending'], true)) {
+            if ($to === 'active' && in_array($from, ['draft', 'pending'], true)) {
                 if ($this->loanTableHasCol('loans', 'approved_at') && empty($lockedLoan->approved_at)) {
                     $update['approved_at'] = now();
                 }

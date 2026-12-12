@@ -33,6 +33,8 @@ class LoanWorkflowSafetyTest extends TestCase
         $dir = module_path('LoanManagement', 'Database/migrations');
         (require $dir.'/2026_05_13_000001_create_core_loan_management_tables.php')->up();
         (require $dir.'/2026_07_15_120000_create_loan_activity_logs_table.php')->up();
+        (require $dir.'/2026_05_19_120000_add_collection_workflow_fields_to_loans.php')->up();
+        (require $dir.'/2026_10_07_000001_add_daily_penalty_rate_to_loans.php')->up();
         Schema::connection('mysql_loan')->table('loan_payment_schedules', function (Blueprint $table) {
             $table->decimal('balance_amount', 18, 2)->default(0);
             $table->decimal('paid_amount', 18, 2)->default(0);
@@ -94,9 +96,9 @@ class LoanWorkflowSafetyTest extends TestCase
         return Request::create('/', $method, $data, [], [], ['HTTP_ACCEPT' => 'application/json']);
     }
 
-    private function changeStatus(string $status, int $loan = 1)
+    private function changeStatus(string $status, int $loan = 1, ?string $reason = null)
     {
-        return $this->controller->changeStatus($this->request(['status' => $status]), $loan);
+        return $this->controller->changeStatus($this->request(array_filter(['status' => $status, 'reason' => $reason])), $loan);
     }
 
     private function pay(float $amount, array $extra = [])
@@ -155,7 +157,8 @@ class LoanWorkflowSafetyTest extends TestCase
         $this->assertSame('active', $this->db()->table('loans')->value('status'));
 
         $this->db()->table('loans')->insert(['id' => 2, 'loan_number' => 'WF-002', 'customer_id' => 1, 'status' => 'active', 'balance_amount' => 50]);
-        $this->assertSame(200, $this->statusOf($this->changeStatus('cancelled', 2)));
+        $this->expectRejected(fn () => $this->changeStatus('cancelled', 2), 422); // a reason is required
+        $this->assertSame(200, $this->statusOf($this->changeStatus('cancelled', 2, 'Entered by mistake')));
         $this->assertSame('cancelled', $this->db()->table('loans')->where('id', 2)->value('status'));
     }
 
@@ -322,6 +325,46 @@ class LoanWorkflowSafetyTest extends TestCase
         $log = $this->db()->table('loan_status_logs')->where('to_status', 'written_off')->value('note');
         $this->assertStringContainsString('100.00', $log, 'Loss of $100 is recorded');
         $this->assertStringContainsString('management agreed', $log);
+    }
+
+    // ---------- Daily jobs use one status set and one bucket scale ----------
+
+    public function testConfirmedLoanIsTreatedAsActiveByPenaltyJobWithNewBucket(): void
+    {
+        $this->db()->table('loans')->update(['status' => 'confirmed', 'collection_status' => 'confirmed', 'daily_penalty_rate' => 1]);
+        \Carbon\Carbon::setTestNow('2026-10-05');
+        try {
+            (new \Modules\LoanManagement\Services\LoanPenaltyAccrualService)->accrueDaily();
+        } finally {
+            \Carbon\Carbon::setTestNow();
+        }
+        $loan = $this->db()->table('loans')->first();
+        $this->assertSame(1, $this->db()->table('loan_penalties')->count(), 'confirmed = active, so it accrues');
+        $this->assertSame('1_7', $loan->overdue_bucket);
+        $this->assertSame('overdue', $loan->collection_status, 'lifecycle word replaced by a collection stage');
+    }
+
+    public function testCollectionAutomationSkipsDraftsAndCleansLifecycleWords(): void
+    {
+        $this->db()->table('loans')->update(['collection_status' => 'closed']);
+        $this->db()->table('loans')->insert(['id' => 3, 'loan_number' => 'WF-003', 'customer_id' => 1, 'status' => 'draft', 'collection_status' => 'draft']);
+        \Carbon\Carbon::setTestNow('2026-12-15'); // installment 1 is 75 days late
+        try {
+            app(\Modules\LoanManagement\Services\LoanCollectionService::class)->runAutomation();
+        } finally {
+            \Carbon\Carbon::setTestNow();
+        }
+        $this->assertSame('61_90', $this->db()->table('loans')->where('id', 1)->value('overdue_bucket'));
+        $this->assertNotSame('closed', $this->db()->table('loans')->where('id', 1)->value('collection_status'));
+        $this->assertSame('draft', $this->db()->table('loans')->where('id', 3)->value('collection_status'), 'drafts are not touched');
+        $this->assertNull($this->db()->table('loans')->where('id', 3)->value('overdue_bucket'));
+    }
+
+    public function testDraftCannotSkipApproval(): void
+    {
+        $this->db()->table('loans')->update(['status' => 'draft']);
+        $this->expectRejected(fn () => $this->changeStatus('active'));
+        $this->assertSame('draft', $this->db()->table('loans')->value('status'));
     }
 
     // ---------- Customer app payment approval ----------

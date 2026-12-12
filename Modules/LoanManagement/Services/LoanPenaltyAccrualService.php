@@ -6,6 +6,8 @@ use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
+use Modules\LoanManagement\Support\LoanCollectionConstants;
+use Modules\LoanManagement\Support\LoanStatus;
 
 class LoanPenaltyAccrualService
 {
@@ -30,7 +32,7 @@ class LoanPenaltyAccrualService
         }
 
         $activeLoans = DB::connection($this->conn)->table('loans')
-            ->whereIn('status', ['active', 'overdue', 'defaulted'])
+            ->whereIn('status', LoanStatus::openValues())
             ->whereNull('deleted_at')
             ->get();
 
@@ -56,7 +58,7 @@ class LoanPenaltyAccrualService
     {
         return DB::connection($this->conn)->transaction(function () use ($loan, $today, $dryRun) {
             $currentLoan = DB::connection($this->conn)->table('loans')->where('id', $loan->id)->lockForUpdate()->first();
-            if (! $currentLoan || ! empty($currentLoan->deleted_at) || ! in_array($currentLoan->status, ['active', 'overdue', 'defaulted'], true)) {
+            if (! $currentLoan || ! empty($currentLoan->deleted_at) || ! in_array($currentLoan->status, LoanStatus::openValues(), true)) {
                 return ['updated' => false, 'overdue_schedules' => 0, 'penalties_count' => 0, 'penalties_amount' => 0.0];
             }
 
@@ -160,13 +162,12 @@ class LoanPenaltyAccrualService
             $totalPenalty = (float) $updatedSchedules->sum('penalty_due');
             $totalBalance = (float) $updatedSchedules->sum('amount_balance');
 
-            $bucket = 'current';
-            if ($maxDpd > 90) $bucket = '90_plus';
-            elseif ($maxDpd > 60) $bucket = '61_90';
-            elseif ($maxDpd > 30) $bucket = '31_60';
-            elseif ($maxDpd > 0) $bucket = '1_30';
+            $bucket = LoanStatus::bucket((int) $maxDpd);
 
-            $collectionStatus = strtolower((string) ($loan->collection_status ?? 'active'));
+            $collectionStatus = empty($loan->collection_status) ? 'active' : strtolower((string) $loan->collection_status);
+            if (in_array($collectionStatus, LoanCollectionConstants::LIFECYCLE_ONLY_STATUSES, true)) {
+                $collectionStatus = 'active';
+            }
             $riskLevel = $loan->risk_level ?? 'normal';
             $preservedStatuses = ['legal', 'repossession', 'blacklisted', 'written_off', 'closed', 'skip_customer'];
             $hasActivePtp = ! empty($loan->ptp_date)

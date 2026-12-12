@@ -6,6 +6,7 @@ use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Modules\LoanManagement\Support\LoanCollectionConstants;
+use Modules\LoanManagement\Support\LoanStatus;
 
 class LoanCollectionService
 {
@@ -177,7 +178,7 @@ class LoanCollectionService
 
         $updated = 0;
         $loans = DB::connection($this->connection)->table('loans')
-            ->whereNotIn('status', ['closed', 'completed', 'cancelled', 'written_off'])
+            ->whereIn('status', LoanStatus::openValues())
             ->orderBy('id')
             ->get();
 
@@ -195,14 +196,18 @@ class LoanCollectionService
     protected function automationPayload(object $loan): array
     {
         $daysPastDue = $this->daysPastDue((int) $loan->id);
+        $currentCollectionStatus = empty($loan->collection_status) ? 'active' : $loan->collection_status;
+        if (in_array(strtolower($currentCollectionStatus), LoanCollectionConstants::LIFECYCLE_ONLY_STATUSES, true)) {
+            $currentCollectionStatus = 'active';
+        }
+
         $payload = [
             'days_past_due' => $daysPastDue,
             'overdue_bucket' => $this->bucket($daysPastDue),
-            'collection_status' => $loan->collection_status ?: ($loan->status ?: 'active'),
+            'collection_status' => $currentCollectionStatus,
             'risk_level' => $loan->risk_level ?: 'normal',
         ];
 
-        $currentCollectionStatus = strtolower((string) ($loan->collection_status ?? ''));
         $preservedManualStatuses = ['legal', 'repossession', 'blacklisted', 'written_off', 'closed'];
         $hasActiveFuturePtp = ! empty($loan->ptp_date)
             && ($loan->ptp_status ?? '') === 'active'
@@ -212,8 +217,8 @@ class LoanCollectionService
             $payload['collection_status'] = 'broken_ptp';
             $payload['ptp_status'] = 'broken';
             $payload['broken_ptp_count'] = ((int) ($loan->broken_ptp_count ?? 0)) + 1;
-        } elseif (in_array($currentCollectionStatus, $preservedManualStatuses, true)) {
-            $payload['collection_status'] = $currentCollectionStatus;
+        } elseif (in_array(strtolower($currentCollectionStatus), $preservedManualStatuses, true)) {
+            $payload['collection_status'] = strtolower($currentCollectionStatus);
             if ($daysPastDue > 90 && ! in_array($payload['risk_level'], ['critical', 'fraud_risk'], true)) {
                 $payload['risk_level'] = 'critical';
             }
@@ -677,7 +682,11 @@ class LoanCollectionService
 
         foreach (['collection_status', 'overdue_bucket', 'risk_level', 'skip_level'] as $field) {
             if (! empty($filters[$field]) && Schema::connection($this->connection)->hasColumn('loans', $field)) {
-                $query->where($prefix.$field, $filters[$field]);
+                if ($field === 'overdue_bucket') {
+                    $query->whereIn($prefix.'overdue_bucket', LoanStatus::bucketFilterValues($filters['overdue_bucket']));
+                } else {
+                    $query->where($prefix.$field, $filters[$field]);
+                }
             }
         }
         if (! empty($filters['collector_id']) && Schema::connection($this->connection)->hasColumn('loans', 'assigned_collector_id')) {
@@ -928,15 +937,7 @@ class LoanCollectionService
 
     protected function bucket(int $days): string
     {
-        return match (true) {
-            $days <= 0 => 'current',
-            $days <= 7 => '1_7',
-            $days <= 30 => '8_30',
-            $days <= 60 => '31_60',
-            $days <= 90 => '61_90',
-            $days <= 180 => '91_180',
-            default => '180_plus',
-        };
+        return LoanStatus::bucket($days);
     }
 
     protected function priority(string $status, string $risk, int $days): int

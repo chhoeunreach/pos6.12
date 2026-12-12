@@ -5,6 +5,7 @@ namespace Modules\LoanManagement\Entities;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Modules\LoanManagement\Support\LoanStatus;
 
 class Loan extends BaseLoanModel
 {
@@ -97,16 +98,21 @@ class Loan extends BaseLoanModel
 
     public function scopeActive($query)
     {
-        return $query->whereIn('status', ['active', 'approved']);
+        return $query->whereIn('status', LoanStatus::openValues());
     }
 
     public function scopePending($query)
     {
-        return $query->whereIn('status', ['draft', 'pending']);
+        return $query->whereIn('status', LoanStatus::rawValues(LoanStatus::DRAFT, LoanStatus::PENDING));
     }
 
     public function scopeClosed($query)
     {
-        return $query->whereIn('status', ['completed', 'closed']);
+        return $query->whereIn('status', LoanStatus::closedValues());
+    }
+
+    public function scopeWrittenOff($query)
+    {
+        return $query->whereIn('status', LoanStatus::rawValues(LoanStatus::WRITTEN_OFF));
     }
 }
