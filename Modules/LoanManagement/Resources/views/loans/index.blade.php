@@ -2108,7 +2108,10 @@ $(document).ready(function(){
             type: 'DELETE',
             data: {_token: $('meta[name=\"csrf-token\"]').attr('content')},
             success: function(){ loanTable.ajax.reload(); },
-            error: function(){ alert(loanListText.deleteFailed); }
+            error: function(xhr){
+                var msg = (xhr && xhr.responseJSON && xhr.responseJSON.message) ? xhr.responseJSON.message : loanListText.deleteFailed;
+                alert(msg);
+            }
         });
     });
 
@@ -2214,21 +2217,33 @@ $(document).ready(function(){
             return;
         }
 
+        var reason = '';
+        if (newStatus === 'cancelled' || newStatus === 'rejected') {
+            reason = window.prompt(loanListText.reasonPrompt || 'Reason / មូលហេតុ:', '');
+            if (reason === null || $.trim(reason) === '') {
+                $select.val(oldStatus);
+                return;
+            }
+            reason = $.trim(reason);
+        }
+
         $select.prop('disabled', true);
         $.post(url, {
-            _token: $('meta[name=\"csrf-token\"]').attr('content'),
-            status: newStatus
+            _token: $('meta[name="csrf-token"]').attr('content'),
+            status: newStatus,
+            reason: reason
         }, function(){
             if (window.toastr) {
                 toastr.success(loanListText.statusUpdated);
             }
             loanTable.ajax.reload(null, false);
-        }).fail(function(){
+        }).fail(function(xhr){
+            var serverMessage = (xhr && xhr.responseJSON && xhr.responseJSON.message) ? xhr.responseJSON.message : null;
             $select.val(oldStatus);
             if (window.toastr) {
-                toastr.error(loanListText.statusFailed);
+                toastr.error(serverMessage || loanListText.statusFailed);
             } else {
-                alert(loanListText.statusFailed + '.');
+                alert(serverMessage || (loanListText.statusFailed + '.'));
             }
         }).always(function(){
             $select.prop('disabled', false);

@@ -58,14 +58,19 @@ class LoanCollectionConstants
         'legal_warning_given' => 'Legal Warning Given',
     ];
 
+    public const LIFECYCLE_ONLY_STATUSES = [
+        'draft', 'pending', 'approved', 'confirmed', 'completed', 'closed', 'cancelled', 'canceled', 'rejected',
+    ];
+
     public const OVERDUE_BUCKETS = [
-        'current' => 'Current',
-        '1_7' => '1-7 Days',
-        '8_30' => '8-30 Days',
-        '31_60' => '31-60 Days',
-        '61_90' => '61-90 Days',
-        '91_180' => '91-180 Days',
-        '180_plus' => '180+ Days',
+        'current' => 'មិនទាន់ដល់ថ្ងៃ / Current',
+        '1_7' => 'យឺត 1-7 ថ្ងៃ / 1-7 days',
+        '8_30' => 'យឺត 8-30 ថ្ងៃ / 8-30 days',
+        '31_60' => 'យឺត 31-60 ថ្ងៃ / 31-60 days',
+        '61_90' => 'យឺត 61-90 ថ្ងៃ / 61-90 days',
+        '91_180' => 'យឺត 91-180 ថ្ងៃ / 91-180 days',
+        '181_360' => 'យឺត 181-360 ថ្ងៃ / 181-360 days',
+        '360_plus' => 'យឺតលើស 360 ថ្ងៃ / 360+ days',
     ];
 
     public const KHMER = [

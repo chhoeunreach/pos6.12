@@ -161,7 +161,10 @@ class LoanMobilePaymentService
             abort(422, 'Submission has already been processed.');
         }
 
-        return DB::connection('mysql_loan')->transaction(function () use ($staff, $submission, $decision, $reviewNote) {
+        $submission = DB::connection('mysql_loan')->transaction(function () use ($staff, $submission, $decision, $reviewNote) {
+            $submission = LoanPaymentSubmission::query()->lockForUpdate()->findOrFail($submission->id);
+            abort_if($submission->status !== 'pending', 422, 'Submission has already been processed.');
+
             $submission->status = $decision === 'approve' ? 'approved' : 'rejected';
             $submission->reviewed_by = (int)($staff->id ?? 0);
             $submission->reviewed_at = now();
@@ -169,10 +172,15 @@ class LoanMobilePaymentService
 
             if ($decision === 'approve') {
                 $submission->pos_payment_id = $this->recordPosLoanPayment($submission, (int)($staff->id ?? 0));
+                abort_if($submission->pos_payment_id === null, 503, 'Loan payment recording is unavailable.');
             }
 
             $submission->save();
 
+            return $submission;
+        });
+
+        try {
             $this->notifications->notifyUser(
                 'customer',
                 (int)$submission->customer_id,
@@ -190,9 +198,11 @@ class LoanMobilePaymentService
                 $submission->business_id,
                 $submission->location_id
             );
+        } catch (\Throwable $e) {
+            report($e);
+        }
 
-            return $submission;
-        });
+        return $submission;
     }
 
     public function confirmKhqrWebhook(string $referenceNo, ?string $transactionRef = null): LoanPaymentSubmission
@@ -205,15 +215,29 @@ class LoanMobilePaymentService
             return $submission;
         }
 
-        return DB::connection('mysql_loan')->transaction(function () use ($submission, $transactionRef) {
+        [$submission, $confirmed] = DB::connection('mysql_loan')->transaction(function () use ($submission, $transactionRef) {
+            $submission = LoanPaymentSubmission::query()->lockForUpdate()->findOrFail($submission->id);
+            if (in_array($submission->status, ['paid', 'approved'], true)) {
+                return [$submission, false];
+            }
+
             $submission->status = 'paid';
             if ($transactionRef) {
                 $submission->transaction_ref = $transactionRef;
             }
             $submission->reviewed_at = now();
             $submission->pos_payment_id = $this->recordPosLoanPayment($submission, null);
+            abort_if($submission->pos_payment_id === null, 503, 'Loan payment recording is unavailable.');
             $submission->save();
 
+            return [$submission, true];
+        });
+
+        if (!$confirmed) {
+            return $submission;
+        }
+
+        try {
             $this->notifications->notifyUser(
                 'customer',
                 (int)$submission->customer_id,
@@ -228,9 +252,11 @@ class LoanMobilePaymentService
                 $submission->business_id,
                 $submission->location_id
             );
+        } catch (\Throwable $e) {
+            report($e);
+        }
 
-            return $submission;
-        });
+        return $submission;
     }
 
     protected function resolveLoanOwnership(int $customerId, int $loanId): array
@@ -260,97 +286,99 @@ class LoanMobilePaymentService
 
     protected function recordPosLoanPayment(LoanPaymentSubmission $submission, ?int $staffId): ?int
     {
-        try {
-            $schema = Schema::connection('mysql_loan');
-            if (! $schema->hasTable('loan_payments')) {
-                return null;
-            }
+        if ($submission->pos_payment_id !== null) {
+            return (int) $submission->pos_payment_id;
+        }
 
-            $loan = $schema->hasTable('loans')
-                ? DB::connection('mysql_loan')->table('loans')->where('id', $submission->loan_id)->first()
-                : null;
-            $customerName = $loan->customer_name_snapshot ?? null;
-            if (! $customerName && $schema->hasTable('loan_customers')) {
-                $customerName = DB::connection('mysql_loan')->table('loan_customers')->where('id', $submission->customer_id)->value('name');
-            }
-
-            $methodKey = $submission->payment_method === 'khqr' ? 'aba_khqr' : 'bank_transfer';
-            $methodLabel = $submission->payment_method === 'khqr' ? 'ABA KHQR' : ($submission->bank_name ?: 'Bank Transfer');
-            $paidAt = now()->toDateTimeString();
-            $paidDate = substr($paidAt, 0, 10);
-            $receiptNo = 'MOB-' . now()->format('YmdHis') . '-' . $submission->loan_id;
-            $amount = round((float) $submission->amount, 2);
-
-            $cols = $schema->getColumnListing('loan_payments');
-            $paymentPayload = array_intersect_key([
-                'payment_ref_no' => 'PMT-' . strtoupper(substr(md5((string) microtime(true) . $submission->id), 0, 10)),
-                'reference_no' => $submission->reference_no ?: $submission->transaction_ref,
-                'receipt_number' => $receiptNo,
-                'loan_id' => $submission->loan_id,
-                'payment_type' => 'monthly',
-                'loan_number_snapshot' => $loan->loan_number ?? null,
-                'customer_id' => $submission->customer_id,
-                'customer_name_snapshot' => $customerName,
-                'schedule_id' => $submission->schedule_id,
-                'received_by' => $staffId,
-                'channel' => $methodKey,
-                'payment_method_snapshot' => $methodLabel,
-                'base_currency' => $submission->currency ?: ($loan->currency ?? 'USD'),
-                'amount' => $amount,
-                'total_paid_base' => $amount,
-                'paid_at' => $paidAt,
-                'payment_date' => $paidDate,
-                'paid_date' => $paidDate,
-                'status' => 'confirmed',
-                'note' => $submission->note,
-                'proof_file_id' => $submission->proof_file_id ?? null,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ], array_flip($cols));
-
-            $paymentId = (int) DB::connection('mysql_loan')->table('loan_payments')->insertGetId($paymentPayload);
-
-            if ($schema->hasTable('loan_payment_details')) {
-                $detailCols = $schema->getColumnListing('loan_payment_details');
-                DB::connection('mysql_loan')->table('loan_payment_details')->insert(array_intersect_key([
-                    'payment_id' => $paymentId,
-                    'payment_method_snapshot' => $methodLabel,
-                    'method' => $methodKey,
-                    'currency' => $submission->currency ?: ($loan->currency ?? 'USD'),
-                    'amount' => $amount,
-                    'exchange_rate' => 1,
-                    'amount_base' => $amount,
-                    'reference_number' => $submission->reference_no ?: $submission->transaction_ref,
-                    'transaction_no' => $submission->transaction_ref ?: $submission->reference_no,
-                    'note' => $submission->note,
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ], array_flip($detailCols)));
-            }
-
-            $allocationService = app(LoanScheduleAllocationService::class);
-            $allocation = $allocationService->allocatePaymentToSchedules(
-                (int) $submission->loan_id,
-                $amount,
-                $paidAt,
-                $submission->schedule_id ? (int) $submission->schedule_id : null
-            );
-
-            DB::connection('mysql_loan')->table('loan_payments')->where('id', $paymentId)->update(array_intersect_key([
-                'principal_paid' => $allocation['principal_paid'] ?? 0,
-                'interest_paid' => $allocation['interest_paid'] ?? 0,
-                'penalty_amount' => $allocation['penalty_amount'] ?? 0,
-                'schedule_id' => $submission->schedule_id ?: ($allocation['first_schedule_id'] ?? null),
-                'updated_at' => now(),
-            ], array_flip($cols)));
-
-            $allocationService->refreshLoanTotals((int) $submission->loan_id);
-
-            return $paymentId;
-        } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::warning('recordPosLoanPayment failed: ' . $e->getMessage());
+        $schema = \Illuminate\Support\Facades\Schema::connection('mysql_loan');
+        if (! $schema->hasTable('loan_payments')) {
             return null;
         }
+
+        $loan = $schema->hasTable('loans')
+            ? DB::connection('mysql_loan')->table('loans')->where('id', $submission->loan_id)->lockForUpdate()->first()
+            : null;
+        if ($schema->hasTable('loans') && (! $loan || ! empty($loan->deleted_at))) {
+            throw new \RuntimeException('Loan #' . $submission->loan_id . ' not found or deleted; payment not posted.');
+        }
+        $customerName = $loan->customer_name_snapshot ?? null;
+        if (! $customerName && $schema->hasTable('loan_customers')) {
+            $customerName = DB::connection('mysql_loan')->table('loan_customers')->where('id', $submission->customer_id)->value('name');
+        }
+
+        $methodKey = $submission->payment_method === 'khqr' ? 'aba_khqr' : 'bank_transfer';
+        $methodLabel = $submission->payment_method === 'khqr' ? 'ABA KHQR' : ($submission->bank_name ?: 'Bank Transfer');
+        $paidAt = now()->toDateTimeString();
+        $paidDate = substr($paidAt, 0, 10);
+        $receiptNo = 'MOB-' . now()->format('YmdHis') . '-' . $submission->loan_id;
+        $amount = round((float) $submission->amount, 2);
+
+        $cols = $schema->getColumnListing('loan_payments');
+        $paymentPayload = array_intersect_key([
+            'payment_ref_no' => 'PMT-' . strtoupper(substr(md5((string) microtime(true) . $submission->id), 0, 10)),
+            'reference_no' => $submission->reference_no ?: $submission->transaction_ref,
+            'receipt_number' => $receiptNo,
+            'loan_id' => $submission->loan_id,
+            'payment_type' => 'monthly',
+            'loan_number_snapshot' => $loan->loan_number ?? null,
+            'customer_id' => $submission->customer_id,
+            'customer_name_snapshot' => $customerName,
+            'schedule_id' => $submission->schedule_id,
+            'received_by' => $staffId,
+            'channel' => $methodKey,
+            'payment_method_snapshot' => $methodLabel,
+            'base_currency' => $submission->currency ?: ($loan->currency ?? 'USD'),
+            'amount' => $amount,
+            'total_paid_base' => $amount,
+            'paid_at' => $paidAt,
+            'payment_date' => $paidDate,
+            'paid_date' => $paidDate,
+            'status' => 'confirmed',
+            'note' => $submission->note,
+            'proof_file_id' => $submission->proof_file_id ?? null,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], array_flip($cols));
+
+        $paymentId = (int) DB::connection('mysql_loan')->table('loan_payments')->insertGetId($paymentPayload);
+
+        if ($schema->hasTable('loan_payment_details')) {
+            $detailCols = $schema->getColumnListing('loan_payment_details');
+            DB::connection('mysql_loan')->table('loan_payment_details')->insert(array_intersect_key([
+                'payment_id' => $paymentId,
+                'payment_method_snapshot' => $methodLabel,
+                'method' => $methodKey,
+                'currency' => $submission->currency ?: ($loan->currency ?? 'USD'),
+                'amount' => $amount,
+                'exchange_rate' => 1,
+                'amount_base' => $amount,
+                'reference_number' => $submission->reference_no ?: $submission->transaction_ref,
+                'transaction_no' => $submission->transaction_ref ?: $submission->reference_no,
+                'note' => $submission->note,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ], array_flip($detailCols)));
+        }
+
+        $allocationService = app(LoanScheduleAllocationService::class);
+        $allocation = $allocationService->allocatePaymentToSchedules(
+            (int) $submission->loan_id,
+            $amount,
+            $paidAt,
+            $submission->schedule_id ? (int) $submission->schedule_id : null
+        );
+
+        DB::connection('mysql_loan')->table('loan_payments')->where('id', $paymentId)->update(array_intersect_key([
+            'principal_paid' => $allocation['principal_paid'] ?? 0,
+            'interest_paid' => $allocation['interest_paid'] ?? 0,
+            'penalty_amount' => $allocation['penalty_amount'] ?? 0,
+            'schedule_id' => $submission->schedule_id ?: ($allocation['first_schedule_id'] ?? null),
+            'updated_at' => now(),
+        ], array_flip($cols)));
+
+        $allocationService->refreshLoanTotals((int) $submission->loan_id);
+
+        return $paymentId;
     }
 
     protected function buildEmvKhqr(float $amount, string $currency, string $reference): string

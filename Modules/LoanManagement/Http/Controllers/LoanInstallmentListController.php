@@ -10,6 +10,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+use Modules\LoanManagement\Support\LoanStatus;
 use Modules\LoanManagement\Services\LoanToPosPrefillService;
 use Yajra\DataTables\Facades\DataTables;
 
@@ -1343,23 +1345,29 @@ class LoanInstallmentListController extends Controller
                 return e($names[$id] ?? ($id ? 'Collector #'.$id : '-'));
             })
             ->editColumn('status', function ($r) {
-                $map = ['draft' => 'default', 'pending' => 'warning', 'approved' => 'info', 'active' => 'primary', 'completed' => 'success', 'rejected' => 'danger', 'cancelled' => 'default', 'defaulted' => 'danger'];
-                $status = strtolower((string) ($r->status ?? 'pending'));
-                $c = $map[$status] ?? 'default';
+                $status = $r->status ?? null;
+                $badge = '<span class="label label-'.LoanStatus::color($status).'">'.e(LoanStatus::label($status, false)).'</span>';
+
                 $user = auth()->user();
                 $canApprove = $user instanceof \Illuminate\Contracts\Auth\Authenticatable
                     && \Illuminate\Support\Facades\Gate::forUser($user)->allows('loan_management.approve');
 
                 if (! $canApprove) {
-                    return '<span class="label label-'.$c.'">'.ucfirst($status).'</span>';
+                    return $badge;
                 }
 
-                $options = '';
-                foreach (array_keys($map) as $value) {
-                    $options .= '<option value="'.e($value).'"'.($value === $status ? ' selected' : '').'>'.e(ucfirst($value)).'</option>';
+                $options = LoanStatus::manualOptions($status);
+                if (count($options) === 1) {
+                    return $badge;
                 }
 
-                return '<select class="form-control input-sm js-loan-status-select loan-status-select status-'.$c.'" data-original-status="'.e($status).'" data-url="'.route('loan-management.loans.status', $r->id, false).'" style="min-width:120px;">'.$options.'</select>';
+                $selected = LoanStatus::normalize($status);
+                $html = '';
+                foreach ($options as $value => $label) {
+                    $html .= '<option value="'.e($value).'"'.($value === $selected ? ' selected' : '').'>'.e($label).'</option>';
+                }
+
+                return '<select class="form-control input-sm js-loan-status-select loan-status-select status-'.LoanStatus::color($status).'" data-original-status="'.e($selected).'" data-url="'.route('loan-management.loans.status', $r->id, false).'" style="min-width:120px;">'.$html.'</select>';
             })
             ->orderColumn('next_due_date', function ($query, $order) use ($nextDueExpr) {
                 $direction = strtolower((string) $order) === 'asc' ? 'asc' : 'desc';
@@ -2022,6 +2030,14 @@ class LoanInstallmentListController extends Controller
 
         try {
             DB::connection('mysql_loan')->transaction(function () use ($request, $loan, $loanRow, $isPayOff, $payOffDiscountAmount, $isDepositPayment, $selectedScheduleId, $paymentLines, $totalAmount, $paidDate, $paidAt, &$createdPaymentIds) {
+                // One posting per loan at a time: concurrent payments wait here instead of overwriting each other.
+                $loanRow = DB::connection('mysql_loan')->table('loans')->where('id', $loan)->lockForUpdate()->first();
+                abort_if(! $loanRow || ! empty($loanRow->deleted_at), 404, 'Loan not found or deleted.');
+                $this->guardAgainstDuplicatePayment($loan, $paymentLines->first(), $paidDate, $selectedScheduleId);
+                if ($isPayOff) {
+                    $this->guardPayOffCoversBalance($loan, $loanRow, $totalAmount, $payOffDiscountAmount);
+                }
+
                 $userName = trim((string) ((auth()->user()->first_name ?? '').' '.(auth()->user()->last_name ?? '')));
                 if ($userName === '') {
                     $userName = auth()->user()->username ?? null;
@@ -2188,6 +2204,78 @@ class LoanInstallmentListController extends Controller
             return back()
                 ->withInput()
                 ->withErrors(['payment_error' => 'Payment failed: '.$e->getMessage()]);
+        }
+    }
+
+    /**
+     * Reject a second identical payment by the same user within a few seconds (double click / retry).
+     */
+    protected function guardAgainstDuplicatePayment(int $loan, array $firstLine, string $paidDate, $scheduleId = null): void
+    {
+        if (! $this->loanTableHasCol('loan_payments', 'created_at')) {
+            return;
+        }
+
+        $firstLineAmount = (float) ($firstLine['amount'] ?? 0);
+
+        $amountColumn = $this->loanTableHasCol('loan_payments', 'total_paid_base') ? 'total_paid_base' : 'amount';
+        $query = DB::connection('mysql_loan')->table('loan_payments')
+            ->where('loan_id', $loan)
+            ->where('created_at', '>=', now()->subSeconds(15))
+            ->whereBetween($amountColumn, [round($firstLineAmount, 2) - 0.001, round($firstLineAmount, 2) + 0.001]);
+
+        if ($this->loanTableHasCol('loan_payments', 'received_by')) {
+            $query->where('received_by', auth()->id());
+        }
+        if ($this->loanTableHasCol('loan_payments', 'paid_date')) {
+            $query->whereDate('paid_date', $paidDate);
+        }
+        if (! empty($firstLine['method_name'])) {
+            $methodColumn = $this->loanTableHasCol('loan_payments', 'payment_method_snapshot')
+                ? 'payment_method_snapshot'
+                : ($this->loanTableHasCol('loan_payments', 'channel') ? 'channel' : null);
+            if ($methodColumn) {
+                $query->where($methodColumn, $firstLine['method_name']);
+            }
+        }
+        if ($this->loanTableHasCol('loan_payments', 'schedule_id')) {
+            $scheduleId ? $query->where('schedule_id', (int) $scheduleId) : $query->whereNull('schedule_id');
+        }
+        if ($this->loanTableHasCol('loan_payments', 'deleted_at')) {
+            $query->whereNull('deleted_at');
+        }
+
+        if ($query->exists()) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'payment_lines' => 'The same payment was just recorded for this loan. Refresh the page before adding it again.',
+            ]);
+        }
+    }
+
+    /**
+     * A pay-off closes the loan, so cash plus discount must cover the pay-off amount.
+     */
+    protected function guardPayOffCoversBalance(int $loan, object $loanRow, float $paidAmount, float $discountAmount): void
+    {
+        $schedules = $this->loanTableExists('loan_payment_schedules')
+            ? DB::connection('mysql_loan')->table('loan_payment_schedules')
+                ->where('loan_id', $loan)
+                ->whereIn('status', \Modules\LoanManagement\Services\LoanScheduleAllocationService::OPEN_SCHEDULE_STATUSES)
+                ->when($this->loanTableHasCol('loan_payment_schedules', 'deleted_at'), fn ($query) => $query->whereNull('deleted_at'))
+                // Same order as the pay-off screen: calculatePayOffAmount() takes the first installment's interest.
+                ->orderBy($this->loanTableHasCol('loan_payment_schedules', 'due_date') ? 'due_date' : 'id')
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get()
+            : collect();
+
+        $required = $this->calculatePayOffAmount($schedules, $loanRow);
+        $covered = round($paidAmount + $discountAmount, 2);
+
+        if ($covered + 0.02 < $required) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'payment_lines' => 'Pay-off needs $'.number_format($required, 2).' (cash + discount), but only $'.number_format($covered, 2).' was entered.',
+            ]);
         }
     }
 
@@ -6048,34 +6136,80 @@ class LoanInstallmentListController extends Controller
     public function changeStatus(Request $request, int $loan)
     {
         $payload = $request->validate([
-            'status' => 'required|in:draft,pending,approved,active,completed,rejected,cancelled,defaulted,written_off,closed',
+            'status' => ['required', Rule::in(LoanStatus::ALL)],
+            'reason' => 'nullable|string|max:1000',
         ]);
 
         abort_if(! $this->loanTableExists('loans'), 404);
         $loanRow = DB::connection('mysql_loan')->table('loans')->where('id', $loan)->first();
         abort_if(! $loanRow, 404);
 
-        DB::connection('mysql_loan')->transaction(function () use ($loan, $loanRow, $payload) {
-            DB::connection('mysql_loan')->table('loans')->where('id', $loan)->update([
-                'status' => $payload['status'],
-                'updated_at' => now(),
-            ]);
+        $to = $payload['status'];
+        $reason = trim((string) ($payload['reason'] ?? ''));
+        $errorMessage = null;
 
-            if ($this->loanTableExists('loan_status_logs')) {
-                $cols = $this->loanTableColumns('loan_status_logs');
-                $row = [
-                    'loan_id' => $loan,
-                    'status' => $payload['status'],
-                    'from_status' => $loanRow->status ?? null,
-                    'to_status' => $payload['status'],
-                    'changed_by' => auth()->id(),
-                    'note' => 'Status changed from installment list',
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ];
-                DB::connection('mysql_loan')->table('loan_status_logs')->insert(array_intersect_key($row, array_flip($cols)));
+        DB::connection('mysql_loan')->transaction(function () use ($loan, $to, $reason, &$errorMessage) {
+            $lockedLoan = DB::connection('mysql_loan')->table('loans')->where('id', $loan)->lockForUpdate()->first();
+            abort_if(! $lockedLoan || ! empty($lockedLoan->deleted_at), 404);
+
+            $from = LoanStatus::normalize($lockedLoan->status ?? null);
+            if ($from === $to) {
+                return;
             }
+
+            if ($to === 'written_off') {
+                $errorMessage = 'Use the Write-off action to write off a loan.';
+                return;
+            }
+
+            if (! LoanStatus::canManuallyChange($lockedLoan->status, $to)) {
+                $errorMessage = 'Changing '.LoanStatus::label($from).' to '.LoanStatus::label($to).' is not allowed here. Use the payment, pay-off, settlement or write-off action.';
+                return;
+            }
+
+            if (in_array($to, ['cancelled', 'rejected'], true) && $reason === '') {
+                $errorMessage = 'Please give a reason.';
+                return;
+            }
+
+            $balance = (float) ($lockedLoan->balance_amount ?? 0);
+            if ($to === 'completed' && $balance > 0.01) {
+                $errorMessage = 'Loan still has an outstanding balance of $'.number_format($balance, 2).'. Record the payment or use Settlement first.';
+                return;
+            }
+
+            if ($to === 'cancelled' && $from === 'active' && $this->loanHasPayments($loan)) {
+                $errorMessage = 'Loan already has payments and cannot be cancelled. Use Settlement or Write-off.';
+                return;
+            }
+
+            $update = [
+                'status' => $to,
+                'updated_at' => now(),
+            ];
+
+            if ($to === 'active' && in_array($from, ['draft', 'pending'], true)) {
+                if ($this->loanTableHasCol('loans', 'approved_at') && empty($lockedLoan->approved_at)) {
+                    $update['approved_at'] = now();
+                }
+                if ($this->loanTableHasCol('loans', 'approved_by') && empty($lockedLoan->approved_by)) {
+                    $update['approved_by'] = auth()->id();
+                }
+            }
+
+            DB::connection('mysql_loan')->table('loans')->where('id', $loan)->update($this->loanSafeColumns('loans', $update));
+
+            $this->insertLoanStatusLog(
+                $loan,
+                $lockedLoan->status ?? null,
+                $to,
+                'Status changed from installment list'.($reason !== '' ? (': '.$reason) : '')
+            );
         });
+
+        if ($errorMessage !== null) {
+            return response()->json(['success' => false, 'message' => $errorMessage], 422);
+        }
 
         return response()->json(['success' => true, 'message' => 'Status updated']);
     }
@@ -6083,8 +6217,63 @@ class LoanInstallmentListController extends Controller
     public function destroy(int $loan)
     {
         abort_if(! $this->loanTableExists('loans'), 404);
-        DB::connection('mysql_loan')->table('loans')->where('id', $loan)->delete();
+
+        $errorMessage = null;
+        DB::connection('mysql_loan')->transaction(function () use ($loan, &$errorMessage) {
+            // Lock the loan so a payment cannot be posted between the check and the delete.
+            $loanRow = DB::connection('mysql_loan')->table('loans')->where('id', $loan)->lockForUpdate()->first();
+            abort_if(! $loanRow || ! empty($loanRow->deleted_at), 404);
+
+            if ($this->loanHasPayments($loan)) {
+                $errorMessage = 'This loan has payments and cannot be deleted. Cancel it, settle it or write it off instead.';
+                return;
+            }
+
+            if ($this->loanTableHasCol('loans', 'deleted_at')) {
+                DB::connection('mysql_loan')->table('loans')->where('id', $loan)->update($this->loanSafeColumns('loans', [
+                    'deleted_at' => now(),
+                    'updated_at' => now(),
+                ]));
+
+                if ($this->loanTableExists('loan_payment_schedules')
+                    && $this->loanTableHasCol('loan_payment_schedules', 'deleted_at')) {
+                    DB::connection('mysql_loan')->table('loan_payment_schedules')->where('loan_id', $loan)->whereNull('deleted_at')->update($this->loanSafeColumns('loan_payment_schedules', [
+                        'deleted_at' => now(),
+                        'updated_at' => now(),
+                    ]));
+                }
+            } else {
+                DB::connection('mysql_loan')->table('loans')->where('id', $loan)->delete();
+            }
+
+            $this->insertLoanStatusLog($loan, $loanRow->status ?? null, 'deleted', 'Loan deleted from installment list');
+        });
+
+        if ($errorMessage !== null) {
+            return response()->json(['success' => false, 'message' => $errorMessage], 422);
+        }
+
         return response()->json(['success' => true, 'message' => 'Loan deleted']);
+    }
+
+    protected function insertLoanStatusLog(int $loan, $fromStatus, string $toStatus, ?string $note = null): void
+    {
+        if (! $this->loanTableExists('loan_status_logs')) {
+            return;
+        }
+
+        $cols = $this->loanTableColumns('loan_status_logs');
+        $row = [
+            'loan_id' => $loan,
+            'status' => $toStatus,
+            'from_status' => $fromStatus,
+            'to_status' => $toStatus,
+            'changed_by' => auth()->id(),
+            'note' => $note ?? 'Status changed from installment list',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ];
+        DB::connection('mysql_loan')->table('loan_status_logs')->insert(array_intersect_key($row, array_flip($cols)));
     }
 
 

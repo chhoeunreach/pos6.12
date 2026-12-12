@@ -385,23 +385,105 @@ class LoanPaymentController extends Controller
 
     public function destroy(Request $request, int $payment)
     {
-        $row = $this->paymentRow($payment);
-        abort_if(! $row, 404);
+        $validated = $request->validate(['reason' => 'nullable|string|max:1000']);
 
-        DB::connection($this->connection)->transaction(function () use ($payment, $row) {
-            $amount = (float) ($row->total_paid_base ?? $row->total_paid ?? $row->amount ?? 0);
-            if (! empty($row->schedule_id)) {
-                $this->adjustSchedulePayment((int) $row->schedule_id, -$amount, now()->toDateTimeString());
+        $connection = DB::connection($this->connection);
+        $connection->transaction(function () use ($connection, $payment, $request, $validated) {
+            $schema = Schema::connection($this->connection);
+            $payments = $connection->table('loan_payments')->where('id', $payment);
+            if ($schema->hasColumn('loan_payments', 'deleted_at')) {
+                $payments->whereNull('deleted_at');
+            }
+            $row = $payments->lockForUpdate()->first();
+            abort_if(! $row, 404);
+
+            $loan = $connection->table('loans')->where('id', $row->loan_id)->lockForUpdate()->first();
+            abort_if(
+                in_array(strtolower((string) ($loan->status ?? '')), ['written_off', 'cancelled'], true),
+                422,
+                'Payments of a written-off or cancelled loan cannot be deleted.'
+            );
+
+            // A pay-off / settlement or write-off recovery rewrote the schedule and closed the loan;
+            // it cannot be unwound by subtracting cash, so it must not be deleted here.
+            $paymentType = strtolower((string) ($row->payment_type ?? ''));
+            abort_if(
+                in_array($paymentType, ['payoff', 'recovery'], true),
+                422,
+                'A pay-off, settlement or write-off recovery payment cannot be deleted. Contact an administrator to correct it.'
+            );
+            // Deposits / down payments ('loan') never touched the installment schedule.
+            $touchedSchedules = $paymentType !== 'loan';
+
+            $remaining = (float) ($row->total_paid_base ?? $row->total_paid ?? $row->amount ?? 0);
+            $now = now();
+            if ($touchedSchedules && $schema->hasTable('loan_payment_schedules')) {
+                $scheduleQuery = $connection->table('loan_payment_schedules')->where('loan_id', $row->loan_id);
+                if ($schema->hasColumn('loan_payment_schedules', 'deleted_at')) {
+                    $scheduleQuery->whereNull('deleted_at');
+                }
+                if ($schema->hasColumn('loan_payment_schedules', 'due_date')) {
+                    $scheduleQuery->orderBy('due_date');
+                }
+                $schedules = $scheduleQuery->orderBy('id')->lockForUpdate()->get();
+                $start = empty($row->schedule_id) ? false : $schedules->search(
+                    fn ($schedule) => (int) $schedule->id === (int) $row->schedule_id
+                );
+
+                // Allocation filled schedules forward from the payment's first schedule; undo the same way,
+                // then fall back to earlier schedules (newest first) for anything left.
+                $order = $start === false
+                    ? $schedules->reverse()
+                    : $schedules->slice($start)->concat($schedules->slice(0, $start)->reverse());
+
+                foreach ($order as $schedule) {
+                    if ($remaining <= 0.005) {
+                        break;
+                    }
+
+                    $take = min($remaining, (float) ($schedule->paid_amount ?? $schedule->amount_paid ?? 0));
+                    if ($take > 0) {
+                        $this->adjustSchedulePayment((int) $schedule->id, -$take, $now->toDateTimeString());
+                        $remaining = round($remaining - $take, 2);
+                    }
+                }
             }
 
-            if (Schema::connection($this->connection)->hasTable('loan_payment_details')) {
-                DB::connection($this->connection)->table('loan_payment_details')->where('payment_id', $payment)->delete();
+            $details = $schema->hasTable('loan_payment_details')
+                ? $connection->table('loan_payment_details')->where('payment_id', $payment)
+                : null;
+
+            if ($schema->hasTable('loan_activity_logs')) {
+                $user = auth()->user();
+                $userName = trim(($user->first_name ?? '') . ' ' . ($user->last_name ?? ''));
+                $connection->table('loan_activity_logs')->insert(array_intersect_key([
+                    'user_id' => auth()->id(),
+                    'user_name_snapshot' => $userName ?: (($user->username ?? '') ?: 'System'),
+                    'action' => 'loan_payment_deleted',
+                    'method' => 'DELETE',
+                    'route_name' => 'loan-management.payments.destroy',
+                    'url' => substr($request->fullUrl(), 0, 500),
+                    'source' => 'loan_payments',
+                    'subject_type' => 'loan_payment',
+                    'subject_id' => $payment,
+                    'response_status' => 200,
+                    'ip_address' => $request->ip(),
+                    'request_payload_json' => json_encode([
+                        'reason' => $validated['reason'] ?? null,
+                        'payment' => (array) $row,
+                        'details' => $details ? $details->get()->map(fn ($detail) => (array) $detail)->all() : [],
+                        'loan_id' => $row->loan_id,
+                        'unreversed_amount' => $remaining,
+                    ], JSON_THROW_ON_ERROR),
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ], array_flip($schema->getColumnListing('loan_activity_logs'))));
             }
 
-            DB::connection($this->connection)->table('loan_payments')->where('id', $payment)->delete();
+            $details?->delete();
+            $connection->table('loan_payments')->where('id', $payment)->delete();
+            $this->refreshLoanTotals((int) $row->loan_id);
         });
-
-        $this->refreshLoanTotals((int) $row->loan_id);
 
         if ($request->ajax() || $request->wantsJson()) {
             return response()->json([
