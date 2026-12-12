@@ -67,7 +67,7 @@ class LoanLocationController extends Controller
 
     public function assetGalleryModal()
     {
-        $assetGallery = Cache::remember('loan_management.location_asset_gallery', now()->addMinutes(5), fn () => $this->assetGallery());
+        $assetGallery = Cache::remember('loan_management.location_asset_gallery.v2', now()->addMinutes(5), fn () => $this->assetGallery());
 
         return view('loanmanagement::locations.partials.asset_gallery', compact('assetGallery'));
     }
@@ -639,11 +639,13 @@ class LoanLocationController extends Controller
                     continue;
                 }
 
+                // A plain URL, not a base64 data URI: embedding every file made the gallery
+                // several MB and it appeared to hang while loading.
                 $url = $root['type'] === 'module'
-                    ? ($this->fileDataUri($file->getPathname()) ?: route('loan-management.locations.assets.show', [
+                    ? route('loan-management.locations.assets.show', [
                         'location' => basename($file->getPath()),
                         'filename' => $file->getFilename(),
-                    ]))
+                    ])
                     : asset($path);
 
                 if (empty($url)) {

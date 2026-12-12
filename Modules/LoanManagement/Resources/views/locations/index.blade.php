@@ -818,6 +818,17 @@
                 $('#loan_asset_gallery_modal').modal('show');
             });
 
+            // The gallery opens on top of the Assets modal (Bootstrap 3 has no stacked modals):
+            // keep it and its backdrop above, and give the scroll lock back to the Assets modal on close.
+            $('#loan_asset_gallery_modal').on('shown.bs.modal', function() {
+                $(this).css('z-index', 1060);
+                $('.modal-backdrop').last().css('z-index', 1055);
+            }).on('hidden.bs.modal', function() {
+                if ($('#loan_location_assets_modal').hasClass('in')) {
+                    $('body').addClass('modal-open');
+                }
+            });
+
             $(document).on('click', '.loan-asset-gallery-item', function() {
                 var path = $(this).data('path');
                 var url = $(this).data('url');
