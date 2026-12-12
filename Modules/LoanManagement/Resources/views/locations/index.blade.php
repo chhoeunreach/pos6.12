@@ -738,7 +738,19 @@
                     return;
                 }
 
-                container.html(url ? '<img src="' + url + '" alt="' + (altText || 'Preview') + '">' : '');
+                container.empty();
+                if (!url) {
+                    return;
+                }
+
+                // A saved path whose file is gone (e.g. lost on redeploy) must say so, not show a broken image.
+                $('<img>', { src: url, alt: altText || 'Preview' })
+                    .on('error', function() {
+                        container.html('<div class="text-danger" style="font-size:13px;padding:6px 0;">'
+                            + '<i class="fa fa-exclamation-triangle"></i> រកមិនឃើញឯកសាររូបភាព។ សូម Upload ម្តងទៀត។'
+                            + '<br><small>Image file not found. Please upload it again.</small></div>');
+                    })
+                    .appendTo(container);
             }
 
             $(function() {
