@@ -441,7 +441,9 @@ class LoanLocationController extends Controller
         $path = $this->moduleLocationAssetPath($location, $filename);
         abort_if(empty($path), 404);
 
-        return response()->file($path);
+        return response()->file(\Modules\LoanManagement\Support\LoanImageOptimizer::displayPath($path), [
+            'Cache-Control' => 'private, max-age=86400',
+        ]);
     }
 
     protected function locationAssetDirectory(int $location): string
@@ -466,6 +468,7 @@ class LoanLocationController extends Controller
             return null;
         }
 
+        $path = \Modules\LoanManagement\Support\LoanImageOptimizer::displayPath($path);
         $mime = function_exists('mime_content_type') ? mime_content_type($path) : null;
         if (empty($mime) || ! Str::startsWith($mime, 'image/')) {
             $mime = 'image/'.strtolower(pathinfo($path, PATHINFO_EXTENSION) ?: 'jpeg');

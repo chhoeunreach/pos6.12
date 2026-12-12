@@ -455,6 +455,8 @@ class LoanInstallmentListController extends Controller
             return null;
         }
 
+        $path = \Modules\LoanManagement\Support\LoanImageOptimizer::displayPath($path);
+
         $mime = function_exists('mime_content_type') ? mime_content_type($path) : null;
         if (empty($mime) || ! Str::startsWith($mime, 'image/')) {
             $mime = 'image/'.strtolower(pathinfo($path, PATHINFO_EXTENSION) ?: 'jpeg');
