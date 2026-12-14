@@ -35,8 +35,10 @@
     .nc-branch.is-checked { background: #eef2ff; color: #3730a3; font-weight: 600; }
     .nc-branches-summary { margin: 6px 0 0; }
     #nc_set_schedule .select2-container--default .select2-selection--single,
+    #nc_set_schedule .select2-container--default .select2-selection--multiple,
     #nc_set_schedule .select2-dropdown,
-    #nc_set_schedule .select2-search--dropdown .select2-search__field {
+    #nc_set_schedule .select2-search--dropdown .select2-search__field,
+    #nc_set_schedule .select2-search--inline .select2-search__field {
         background-color: #fff !important;
         color: #1f2937 !important;
         border-color: #d1d5db !important;
@@ -158,14 +160,17 @@
                         <tbody>
                             @foreach($stockSchedules as $sched)
                                 @php
-                                    $locName = $sched->location_id ? ($business_locations[$sched->location_id] ?? ('Location #'.$sched->location_id)) : 'All active branches';
+                                    $locIds = $sched->getLocationIdsArray();
+                                    $locName = empty($locIds)
+                                        ? 'All active branches'
+                                        : collect($locIds)->map(fn ($id) => $business_locations[$id] ?? ('Location #'.$id))->implode(', ');
                                     $schedData = [
                                         'id' => $sched->id,
                                         'name' => $sched->name,
                                         'period' => $sched->period,
                                         'schedule_time' => $sched->schedule_time,
                                         'schedule_weekday' => $sched->schedule_weekday ?: 1,
-                                        'location_id' => $sched->location_id ?: '',
+                                        'location_ids' => $locIds,
                                         'chat_id' => $sched->chat_id,
                                         'chat_label' => $sched->chat_label,
                                         'send_text' => (bool) $sched->send_text,
@@ -523,6 +528,12 @@
         $('#nc_sched_period').on('change', toggleScheduleWeekday);
 
         if ($.fn.select2) {
+            $('#nc_sched_location_id').select2({
+                dropdownParent: $('#nc_set_schedule'),
+                width: '100%',
+                placeholder: 'All active branches (leave empty for all)',
+                allowClear: true
+            });
             $('#nc_sched_group_preset').select2({
                 dropdownParent: $('#nc_set_schedule'),
                 width: '100%',
@@ -546,7 +557,7 @@
             $form.find('input[name="_method"]').remove();
             $('#nc_set_schedule_title').text('Add Stock Report Schedule');
             $('#nc_sched_name').val('');
-            $('#nc_sched_location_id').val('');
+            $('#nc_sched_location_id').val([]).trigger('change');
             $('#nc_sched_period').val('daily');
             $('#nc_sched_weekday').val('1');
             $('#nc_sched_time').val('08:00');
@@ -570,7 +581,7 @@
             }
             $('#nc_set_schedule_title').text('Edit Stock Report Schedule');
             $('#nc_sched_name').val(d.name || '');
-            $('#nc_sched_location_id').val(d.location_id || '');
+            $('#nc_sched_location_id').val((d.location_ids || []).map(String)).trigger('change');
             $('#nc_sched_period').val(d.period || 'daily');
             $('#nc_sched_weekday').val(d.schedule_weekday || 1);
             $('#nc_sched_time').val(d.schedule_time || '08:00');
@@ -602,9 +613,8 @@
                     <input type="text" class="form-control" id="nc_sched_name" name="name" placeholder="e.g. Location A Morning">
                 </div>
                 <div class="form-group">
-                    <label for="nc_sched_location_id">Location / Branch</label>
-                    <select class="form-control" id="nc_sched_location_id" name="location_id">
-                        <option value="">All active branches</option>
+                    <label for="nc_sched_location_id">Location / Branch <small class="text-muted">(leave empty = all active branches)</small></label>
+                    <select class="form-control" id="nc_sched_location_id" name="location_ids[]" multiple="multiple">
                         @foreach($business_locations as $locId => $locName)
                             <option value="{{ $locId }}">{{ $locName }}</option>
                         @endforeach

@@ -195,7 +195,7 @@ class NotificationSettingController extends Controller
         $result = $service->send($period, [
             'date' => $request->input('date') ?: 'yesterday',
             'business_id' => $schedule->business_id ?: $request->session()->get('user.business_id'),
-            'targets' => [$schedule->toTarget()],
+            'targets' => $schedule->toTargets(),
         ]);
 
         $ok = $result['failed'] === 0 && $result['sent'] > 0;
@@ -216,16 +216,24 @@ class NotificationSettingController extends Controller
             'schedule_time' => ['required', 'regex:/^([01]\d|2[0-3]):[0-5]\d$/'],
             'schedule_weekday' => 'nullable|integer|min:1|max:7',
             'location_id' => 'nullable|integer',
+            'location_ids' => 'nullable|array',
+            'location_ids.*' => 'integer',
             'chat_id' => 'required|string|max:64',
             'chat_label' => 'nullable|string|max:120',
         ]);
+
+        $locationIds = array_values(array_filter(array_map('intval', (array) ($validated['location_ids'] ?? []))));
+        if (empty($locationIds) && ! empty($validated['location_id'])) {
+            $locationIds = [(int) $validated['location_id']];
+        }
 
         return [
             'name' => $validated['name'] ?? null,
             'period' => $validated['period'],
             'schedule_time' => $validated['schedule_time'],
             'schedule_weekday' => $validated['period'] === 'weekly' ? (int) ($validated['schedule_weekday'] ?? 1) : null,
-            'location_id' => ! empty($validated['location_id']) ? (int) $validated['location_id'] : null,
+            'location_id' => count($locationIds) === 1 ? $locationIds[0] : null,
+            'location_ids' => $locationIds ? implode(',', $locationIds) : null,
             'chat_id' => trim($validated['chat_id']),
             'chat_label' => $validated['chat_label'] ?? null,
             'send_text' => $request->boolean('send_text', true),

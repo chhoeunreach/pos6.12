@@ -264,7 +264,7 @@ class StockReportService
             try {
                 $result = $this->send($period, [
                     'business_id' => $schedule->business_id,
-                    'targets' => [$schedule->toTarget()],
+                    'targets' => $schedule->toTargets(),
                     'date' => $now->copy()->subDay()->toDateString(),
                 ]);
             } catch (\Throwable $e) {

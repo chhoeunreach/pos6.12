@@ -15,6 +15,7 @@ class StockReportSchedule extends Model
         'schedule_time',
         'schedule_weekday',
         'location_id',
+        'location_ids',
         'chat_id',
         'chat_label',
         'send_text',
@@ -38,14 +39,39 @@ class StockReportSchedule extends Model
         return $query->where('is_active', true);
     }
 
+    public function getLocationIdsArray(): array
+    {
+        $raw = trim((string) $this->location_ids);
+        if ($raw !== '') {
+            return array_values(array_filter(array_map('intval', explode(',', $raw))));
+        }
+
+        return $this->location_id ? [(int) $this->location_id] : [];
+    }
+
+    public function toTargets(): array
+    {
+        $ids = $this->getLocationIdsArray();
+        if (empty($ids)) {
+            return [$this->buildTarget(null)];
+        }
+
+        return array_map(fn (int $locId) => $this->buildTarget($locId), $ids);
+    }
+
     public function toTarget(): object
+    {
+        return $this->buildTarget($this->location_id);
+    }
+
+    protected function buildTarget(?int $locationId): object
     {
         return (object) [
             'id' => null,
             'name' => $this->name ?: ($this->chat_label ?: $this->chat_id),
             'chat_id' => $this->chat_id,
             'business_id' => $this->business_id,
-            'location_id' => $this->location_id,
+            'location_id' => $locationId,
             'send_text' => (bool) $this->send_text,
             'send_pdf' => (bool) $this->send_pdf,
         ];
