@@ -34,6 +34,21 @@
     .nc-branch input { margin: 0; accent-color: #4f46e5; flex: none; }
     .nc-branch.is-checked { background: #eef2ff; color: #3730a3; font-weight: 600; }
     .nc-branches-summary { margin: 6px 0 0; }
+    #nc_set_schedule .select2-container--default .select2-selection--single,
+    #nc_set_schedule .select2-dropdown,
+    #nc_set_schedule .select2-search--dropdown .select2-search__field {
+        background-color: #fff !important;
+        color: #1f2937 !important;
+        border-color: #d1d5db !important;
+    }
+    #nc_set_schedule .select2-results__option {
+        background-color: #fff !important;
+        color: #1f2937 !important;
+    }
+    #nc_set_schedule .select2-results__option--highlighted[aria-selected] {
+        background-color: #4f46e5 !important;
+        color: #fff !important;
+    }
 </style>
 <div class="tw-px-3 lg:tw-px-5 tw-mx-auto tw-max-w-5xl">
     @include('notificationcenter::partials.nav')
@@ -110,6 +125,111 @@
             <p class="tw-text-xs tw-text-amber-600 tw-mt-2 tw-mb-0">
                 ⚠️ ការផ្ញើស្វ័យប្រវត្តិ ត្រូវការ <code>php artisan schedule:run</code> ដំណើរការរៀងរាល់ ១ នាទី (Cron / Windows Task Scheduler)។
             </p>
+        </div>
+    </div>
+
+    {{-- 2b. Per-Location & Telegram Group Schedules --}}
+    <div class="nc-card">
+        <div class="nc-card-head">
+            <h2 class="nc-card-title"><span class="nc-card-icon"><i class="fa fa-clock-o"></i></span> Multi-location Telegram schedules / កាលវិភាគតាមសាខា &amp; Telegram</h2>
+            <button type="button" class="tw-dw-btn tw-dw-btn-sm tw-dw-btn-primary" id="nc_add_schedule_btn">
+                <i class="fa fa-plus"></i> Add schedule
+            </button>
+        </div>
+        <div class="nc-card-body">
+            @if($stockSchedules->isEmpty())
+                <p class="tw-text-sm tw-text-gray-500 tw-mb-0">
+                    No custom location schedules yet. Click <b>Add schedule</b> to send Location A at 08:00 to Telegram Group 1, Location B at 08:10 to Telegram Group 2, etc.
+                </p>
+            @else
+                <div class="table-responsive">
+                    <table class="table table-striped table-condensed nc-table" style="margin-bottom:0;">
+                        <thead>
+                            <tr>
+                                <th>Location</th>
+                                <th>Schedule</th>
+                                <th>Telegram Group / Chat ID</th>
+                                <th>Format</th>
+                                <th>Status</th>
+                                <th>Last sent</th>
+                                <th class="text-right">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach($stockSchedules as $sched)
+                                @php
+                                    $locName = $sched->location_id ? ($business_locations[$sched->location_id] ?? ('Location #'.$sched->location_id)) : 'All active branches';
+                                    $schedData = [
+                                        'id' => $sched->id,
+                                        'name' => $sched->name,
+                                        'period' => $sched->period,
+                                        'schedule_time' => $sched->schedule_time,
+                                        'schedule_weekday' => $sched->schedule_weekday ?: 1,
+                                        'location_id' => $sched->location_id ?: '',
+                                        'chat_id' => $sched->chat_id,
+                                        'chat_label' => $sched->chat_label,
+                                        'send_text' => (bool) $sched->send_text,
+                                        'send_pdf' => (bool) $sched->send_pdf,
+                                        'is_active' => (bool) $sched->is_active,
+                                    ];
+                                @endphp
+                                <tr>
+                                    <td>
+                                        <strong>{{ $locName }}</strong>
+                                        @if($sched->name)
+                                            <div class="tw-text-xs tw-text-gray-500">{{ $sched->name }}</div>
+                                        @endif
+                                    </td>
+                                    <td>
+                                        <span class="label label-default">{{ ucfirst($sched->period) }}</span>
+                                        @if($sched->period === 'weekly')
+                                            {{ $days[(int) $sched->schedule_weekday] ?? '' }}
+                                        @endif
+                                        <strong>{{ $sched->schedule_time }}</strong>
+                                    </td>
+                                    <td>
+                                        {{ $sched->chat_label ?: $sched->chat_id }}
+                                        @if($sched->chat_label)
+                                            <div class="tw-text-xs tw-text-gray-500"><code>{{ $sched->chat_id }}</code></div>
+                                        @endif
+                                    </td>
+                                    <td>
+                                        @if($sched->send_text)<span class="label label-info">Text</span>@endif
+                                        @if($sched->send_pdf)<span class="label label-primary">PDF</span>@endif
+                                    </td>
+                                    <td>
+                                        <form action="{{ route('notificationcenter.settings.stock-schedules.toggle', $sched->id) }}" method="POST" style="display:inline;" data-nc-ajax>
+                                            @csrf
+                                            <button type="submit" class="btn btn-xs {{ $sched->is_active ? 'btn-success' : 'btn-default' }}">
+                                                {{ $sched->is_active ? 'Active' : 'Paused' }}
+                                            </button>
+                                        </form>
+                                    </td>
+                                    <td>{{ $sched->last_sent_on ?: '—' }}</td>
+                                    <td class="text-right" style="white-space:nowrap;">
+                                        <form action="{{ route('notificationcenter.settings.stock-schedules.send-now', $sched->id) }}" method="POST" style="display:inline;" data-nc-ajax>
+                                            @csrf
+                                            <button type="submit" class="btn btn-xs btn-default" title="Send now">
+                                                <i class="fa fa-paper-plane"></i>
+                                            </button>
+                                        </form>
+                                        <button type="button" class="btn btn-xs btn-primary nc-edit-schedule-btn" data-schedule='@json($schedData)' title="Edit">
+                                            <i class="fa fa-pencil"></i>
+                                        </button>
+                                        <form action="{{ route('notificationcenter.settings.stock-schedules.destroy', $sched->id) }}" method="POST" style="display:inline;" data-nc-ajax onsubmit="return confirm('Delete this schedule?');">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit" class="btn btn-xs btn-danger" title="Delete">
+                                                <i class="fa fa-trash"></i>
+                                            </button>
+                                        </form>
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
         </div>
     </div>
 
@@ -396,6 +516,167 @@
         var modals = { general: '#nc_set_general', stock: '#nc_set_stock', send: '#nc_set_send' };
         if (failed && modals[failed]) { $(modals[failed]).modal('show'); }
 
+        function toggleScheduleWeekday() {
+            var isWeekly = $('#nc_sched_period').val() === 'weekly';
+            $('#nc_sched_weekday_wrap').toggle(isWeekly);
+        }
+        $('#nc_sched_period').on('change', toggleScheduleWeekday);
+
+        if ($.fn.select2) {
+            $('#nc_sched_group_preset').select2({
+                dropdownParent: $('#nc_set_schedule'),
+                width: '100%',
+                placeholder: '-- Select a saved group or enter Chat ID below --',
+                allowClear: true
+            });
+        }
+
+        $('#nc_sched_group_preset').on('change', function () {
+            var $opt = $(this).find('option:selected');
+            var chatId = $opt.val();
+            if (chatId) {
+                $('#nc_sched_chat_id').val(chatId);
+                $('#nc_sched_chat_label').val($opt.data('label') || '');
+            }
+        });
+
+        $('#nc_add_schedule_btn').on('click', function () {
+            var $form = $('#nc_schedule_form');
+            $form.attr('action', '{{ route('notificationcenter.settings.stock-schedules.store') }}');
+            $form.find('input[name="_method"]').remove();
+            $('#nc_set_schedule_title').text('Add Stock Report Schedule');
+            $('#nc_sched_name').val('');
+            $('#nc_sched_location_id').val('');
+            $('#nc_sched_period').val('daily');
+            $('#nc_sched_weekday').val('1');
+            $('#nc_sched_time').val('08:00');
+            $('#nc_sched_group_preset').val('').trigger('change');
+            $('#nc_sched_chat_id').val('');
+            $('#nc_sched_chat_label').val('');
+            $('#nc_sched_send_text').prop('checked', true);
+            $('#nc_sched_send_pdf').prop('checked', true);
+            $('#nc_sched_is_active').prop('checked', true);
+            toggleScheduleWeekday();
+            $('#nc_set_schedule').modal('show');
+        });
+
+        $(document).on('click', '.nc-edit-schedule-btn', function () {
+            var d = $(this).data('schedule');
+            var $form = $('#nc_schedule_form');
+            var updateUrl = '{{ route('notificationcenter.settings.stock-schedules.update', ['id' => '__ID__']) }}'.replace('__ID__', d.id);
+            $form.attr('action', updateUrl);
+            if (!$form.find('input[name="_method"]').length) {
+                $form.append('<input type="hidden" name="_method" value="PUT">');
+            }
+            $('#nc_set_schedule_title').text('Edit Stock Report Schedule');
+            $('#nc_sched_name').val(d.name || '');
+            $('#nc_sched_location_id').val(d.location_id || '');
+            $('#nc_sched_period').val(d.period || 'daily');
+            $('#nc_sched_weekday').val(d.schedule_weekday || 1);
+            $('#nc_sched_time').val(d.schedule_time || '08:00');
+            $('#nc_sched_group_preset').val('').trigger('change');
+            $('#nc_sched_chat_id').val(d.chat_id || '');
+            $('#nc_sched_chat_label').val(d.chat_label || '');
+            $('#nc_sched_send_text').prop('checked', !!d.send_text);
+            $('#nc_sched_send_pdf').prop('checked', !!d.send_pdf);
+            $('#nc_sched_is_active').prop('checked', !!d.is_active);
+            toggleScheduleWeekday();
+            $('#nc_set_schedule').modal('show');
+        });
+
     });
 </script>
+
+{{-- ===== Modal: Add / Edit Stock Report Schedule ===== --}}
+<div class="modal fade" id="nc_set_schedule" tabindex="-1" role="dialog" aria-labelledby="nc_set_schedule_title">
+    <div class="modal-dialog" role="document">
+        <form id="nc_schedule_form" class="modal-content" action="{{ route('notificationcenter.settings.stock-schedules.store') }}" method="POST" autocomplete="off" data-nc-ajax>
+            @csrf
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close">&times;</button>
+                <h4 class="modal-title" id="nc_set_schedule_title">Add Stock Report Schedule</h4>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="nc_sched_name">Label / Name (optional)</label>
+                    <input type="text" class="form-control" id="nc_sched_name" name="name" placeholder="e.g. Location A Morning">
+                </div>
+                <div class="form-group">
+                    <label for="nc_sched_location_id">Location / Branch</label>
+                    <select class="form-control" id="nc_sched_location_id" name="location_id">
+                        <option value="">All active branches</option>
+                        @foreach($business_locations as $locId => $locName)
+                            <option value="{{ $locId }}">{{ $locName }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="row">
+                    <div class="col-sm-4">
+                        <div class="form-group">
+                            <label for="nc_sched_period">Period</label>
+                            <select class="form-control" id="nc_sched_period" name="period">
+                                <option value="daily">Daily</option>
+                                <option value="weekly">Weekly</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-sm-4" id="nc_sched_weekday_wrap" style="display:none;">
+                        <div class="form-group">
+                            <label for="nc_sched_weekday">Day</label>
+                            <select class="form-control" id="nc_sched_weekday" name="schedule_weekday">
+                                @foreach($days as $dNum => $dLabel)
+                                    <option value="{{ $dNum }}">{{ $dLabel }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-sm-4">
+                        <div class="form-group">
+                            <label for="nc_sched_time">Time (HH:MM)</label>
+                            <input type="time" class="form-control" id="nc_sched_time" name="schedule_time" value="08:00" required>
+                        </div>
+                    </div>
+                </div>
+                @if($telegramGroups->isNotEmpty())
+                <div class="form-group">
+                    <label for="nc_sched_group_preset">Pick existing Telegram Group (optional)</label>
+                    <select class="form-control" id="nc_sched_group_preset">
+                        <option value="">-- Select a saved group or enter Chat ID below --</option>
+                        @foreach($telegramGroups as $tg)
+                            <option value="{{ $tg->chat_id }}" data-label="{{ $tg->name }}">{{ $tg->name }} ({{ $tg->chat_id }})</option>
+                        @endforeach
+                    </select>
+                </div>
+                @endif
+                <div class="row">
+                    <div class="col-sm-6">
+                        <div class="form-group">
+                            <label for="nc_sched_chat_id">Telegram Chat ID <span class="text-danger">*</span></label>
+                            <input type="text" class="form-control" id="nc_sched_chat_id" name="chat_id" placeholder="-1001234567890" required>
+                        </div>
+                    </div>
+                    <div class="col-sm-6">
+                        <div class="form-group">
+                            <label for="nc_sched_chat_label">Telegram Group Name</label>
+                            <input type="text" class="form-control" id="nc_sched_chat_label" name="chat_label" placeholder="e.g. Group 1">
+                        </div>
+                    </div>
+                </div>
+                <div class="checkbox">
+                    <label><input type="checkbox" id="nc_sched_send_text" name="send_text" value="1" checked> Send text summary</label>
+                </div>
+                <div class="checkbox">
+                    <label><input type="checkbox" id="nc_sched_send_pdf" name="send_pdf" value="1" checked> Send PDF attachment</label>
+                </div>
+                <div class="checkbox">
+                    <label><input type="checkbox" id="nc_sched_is_active" name="is_active" value="1" checked> Active</label>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default" data-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-primary">Save schedule</button>
+            </div>
+        </form>
+    </div>
+</div>
 @endsection

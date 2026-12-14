@@ -11,6 +11,7 @@ use Modules\NotificationCenter\Entities\NotificationGroup;
 use Modules\NotificationCenter\Entities\NotificationLog;
 use Modules\NotificationCenter\Entities\NotificationRule;
 use Modules\NotificationCenter\Entities\NotificationSetting;
+use Modules\NotificationCenter\Entities\StockReportSchedule;
 
 /**
  * Builds the per-branch stock report (purchases, sales, transfers, adjustments,
@@ -134,6 +135,15 @@ class StockReportService
             Log::error('StockReport rule schedules failed: '.$e->getMessage());
         }
 
+        try {
+            $customStatus = $this->runCustomSchedules($now);
+            if ($customStatus) {
+                $status['schedules'] = $customStatus;
+            }
+        } catch (\Throwable $e) {
+            Log::error('StockReport custom schedules failed: '.$e->getMessage());
+        }
+
         return array_filter($status);
     }
 
@@ -204,6 +214,68 @@ class StockReportService
                 }
                 $lines[] = "rule#{$rule->id} ".$this->summarize($result);
             }
+        }
+
+        return $lines ? implode('; ', $lines) : null;
+    }
+
+    /**
+     * Per-location / per-Telegram-group schedules configured in Notification Center > Settings.
+     */
+    public function runCustomSchedules(?Carbon $now = null): ?string
+    {
+        $now = $now ?: Carbon::now();
+        $today = $now->toDateString();
+        $settings = static::settings();
+        $lines = [];
+
+        $schedules = StockReportSchedule::query()
+            ->active()
+            ->where(fn ($q) => $q->whereNull('last_sent_on')->orWhere('last_sent_on', '<>', $today))
+            ->orderBy('id')
+            ->get();
+
+        foreach ($schedules as $schedule) {
+            $period = $schedule->period === 'weekly' ? 'weekly' : 'daily';
+            if ($period === 'weekly'
+                && (int) $now->dayOfWeekIso !== (int) ($schedule->schedule_weekday ?: $settings['stock_report_weekly_day'])) {
+                continue;
+            }
+            if (! $this->timeReached($now, $schedule->schedule_time)) {
+                continue;
+            }
+
+            [$attemptDay, $attempts] = array_pad(explode('|', (string) $schedule->schedule_attempts), 2, 0);
+            $attempts = $attemptDay === $today ? (int) $attempts : 0;
+            if ($attempts >= self::MAX_DAILY_ATTEMPTS) {
+                continue;
+            }
+
+            $claimed = StockReportSchedule::where('id', $schedule->id)
+                ->where(fn ($q) => $q->whereNull('last_sent_on')->orWhere('last_sent_on', '<>', $today))
+                ->where(fn ($q) => $schedule->schedule_attempts === null
+                    ? $q->whereNull('schedule_attempts')
+                    : $q->where('schedule_attempts', $schedule->schedule_attempts))
+                ->update(['last_sent_on' => $today, 'schedule_attempts' => $today.'|'.($attempts + 1)]);
+            if ($claimed !== 1) {
+                continue;
+            }
+
+            try {
+                $result = $this->send($period, [
+                    'business_id' => $schedule->business_id,
+                    'targets' => [$schedule->toTarget()],
+                    'date' => $now->copy()->subDay()->toDateString(),
+                ]);
+            } catch (\Throwable $e) {
+                $result = ['sent' => 0, 'failed' => 1, 'errors' => [$e->getMessage()]];
+                Log::error("StockReport schedule #{$schedule->id} failed: ".$e->getMessage());
+            }
+
+            if (($result['sent'] ?? 0) === 0 && ($result['failed'] ?? 0) > 0) {
+                StockReportSchedule::where('id', $schedule->id)->update(['last_sent_on' => null]);
+            }
+            $lines[] = "schedule#{$schedule->id} ".$this->summarize($result);
         }
 
         return $lines ? implode('; ', $lines) : null;

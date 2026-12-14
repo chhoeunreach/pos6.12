@@ -148,4 +148,14 @@ Route::middleware(['auth', 'language', 'AdminSidebarMenu'])->prefix('notificatio
         ->name('notificationcenter.settings.stock-report');
     Route::post('settings/stock-report/send-now', 'NotificationSettingController@sendStockReportNow')
         ->name('notificationcenter.settings.stock-report.send-now');
+    Route::post('settings/stock-schedules', 'NotificationSettingController@storeStockSchedule')
+        ->name('notificationcenter.settings.stock-schedules.store');
+    Route::put('settings/stock-schedules/{id}', 'NotificationSettingController@updateStockSchedule')
+        ->whereNumber('id')->name('notificationcenter.settings.stock-schedules.update');
+    Route::delete('settings/stock-schedules/{id}', 'NotificationSettingController@destroyStockSchedule')
+        ->whereNumber('id')->name('notificationcenter.settings.stock-schedules.destroy');
+    Route::post('settings/stock-schedules/{id}/toggle', 'NotificationSettingController@toggleStockSchedule')
+        ->whereNumber('id')->name('notificationcenter.settings.stock-schedules.toggle');
+    Route::post('settings/stock-schedules/{id}/send-now', 'NotificationSettingController@sendStockScheduleNow')
+        ->whereNumber('id')->name('notificationcenter.settings.stock-schedules.send-now');
 });
