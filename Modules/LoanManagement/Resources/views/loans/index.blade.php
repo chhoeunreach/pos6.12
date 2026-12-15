@@ -3,6 +3,8 @@
 @section('hide_breadcrumb', '1')
 
 @section('loan_css')
+{{-- Same permission as the status menu in each row. --}}
+@php $canBulkStatus = auth()->user() && auth()->user()->can('loan_management.approve'); @endphp
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/daterangepicker/daterangepicker.css">
 <link rel="stylesheet" href="https://cdn.datatables.net/buttons/2.4.2/css/buttons.bootstrap.min.css">
 <style>
@@ -838,7 +840,13 @@
         color: #0284c7;
     }
     .lm-loan-list-table-card #loan_list_table th:nth-child(1),
-    .lm-loan-list-table-card #loan_list_table td:nth-child(1) { width: 62px !important; }
+    .lm-loan-list-table-card #loan_list_table td:nth-child(1) { width: {{ $canBulkStatus ? 84 : 62 }}px !important; }
+    .js-loan-bulk-check, .js-loan-bulk-all { width: 16px; height: 16px; margin: 0 4px 0 0 !important; vertical-align: middle; cursor: pointer; }
+    .lm-bulk-bar { display: none; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 16px 12px; padding: 10px 12px; border: 1px solid #bfdbfe; border-radius: 10px; background: #eff6ff; }
+    .lm-bulk-bar.is-visible { display: flex; }
+    .lm-bulk-bar select, .lm-bulk-bar input { width: auto; min-width: 190px; }
+    .lm-bulk-result { display: none; margin: 0 16px 12px; padding: 10px 12px; border: 1px solid #fcd34d; border-radius: 10px; background: #fffbeb; }
+    .lm-bulk-result ul { max-height: 180px; margin: 6px 0 0; padding-left: 18px; overflow: auto; }
     .lm-loan-list-table-card #loan_list_table th:nth-child(2),
     .lm-loan-list-table-card #loan_list_table td:nth-child(2) { width: 124px !important; }
     .lm-loan-list-table-card #loan_list_table th:nth-child(3),
@@ -1386,10 +1394,26 @@
             <div class="lm-mobile-loan-list" id="loan_mobile_list">
                 <div class="text-center text-muted" style="padding: 16px;">{{ $text('Loading loans...', 'កំពុងផ្ទុកកម្ចី...') }}</div>
             </div>
+            @if($canBulkStatus)
+                <div class="lm-bulk-bar" id="loanBulkBar">
+                    <strong><span id="loanBulkCount">0</span> {{ $text('selected', 'កម្ចីបានជ្រើស') }}</strong>
+                    <select id="loanBulkStatus" class="form-control input-sm" aria-label="{{ $text('New status', 'ស្ថានភាពថ្មី') }}">
+                        <option value="">{{ $text('Choose new status', 'ជ្រើសស្ថានភាពថ្មី') }}</option>
+                        {{-- Write-off has its own audited action and is never set from here. --}}
+                        @foreach(['pending', 'active', 'completed', 'rejected', 'cancelled', 'draft'] as $bulkStatus)
+                            <option value="{{ $bulkStatus }}">{{ \Modules\LoanManagement\Support\LoanStatus::label($bulkStatus) }}</option>
+                        @endforeach
+                    </select>
+                    <input type="text" id="loanBulkReason" class="form-control input-sm" maxlength="1000" placeholder="{{ $text('Reason (needed to cancel or reject)', 'មូលហេតុ (ចាំបាច់ពេលបោះបង់ ឬមិនអនុម័ត)') }}">
+                    <button type="button" class="btn btn-primary btn-sm" id="loanBulkApply"><i class="fa fa-check"></i> {{ $text('Apply', 'អនុវត្ត') }}</button>
+                    <button type="button" class="btn btn-default btn-sm" id="loanBulkClear">{{ $text('Clear', 'សម្អាត') }}</button>
+                </div>
+                <div class="lm-bulk-result" id="loanBulkResult" role="status"></div>
+            @endif
             <table class="table table-striped" id="loan_list_table" width="100%" aria-label="{{ $text('Installment Register', 'បញ្ជីកម្ចី') }}">
                 <thead>
                     <tr>
-                        <th class="no-export">{{ $text('Action', 'សកម្មភាព') }}</th>
+                        <th class="no-export">@if($canBulkStatus)<input type="checkbox" class="js-loan-bulk-all" title="{{ $text('Select all on this page', 'ជ្រើសទាំងអស់ក្នុងទំព័រនេះ') }}" aria-label="{{ $text('Select all on this page', 'ជ្រើសទាំងអស់ក្នុងទំព័រនេះ') }}"> @endif{{ $text('Action', 'សកម្មភាព') }}</th>
                         <th>{{ $text('Installment #', 'លេខកម្ចី') }}</th>
                         <th>{{ $text('Date', 'កាលបរិច្ឆេទ') }}</th>
                         <th>{{ $text('Customer', 'អតិថិជន') }}</th>
@@ -1497,6 +1521,10 @@ $(document).ready(function(){
         paginateNext: @json($text('Next', 'បន្ទាប់')),
         paginatePrevious: @json($text('Previous', 'មុន')),
         statusUpdated: @json($text('Status updated', 'បានធ្វើបច្ចុប្បន្នភាពស្ថានភាព')),
+        bulkChooseStatus: @json($text('Choose the new status first.', 'សូមជ្រើសស្ថានភាពថ្មីជាមុនសិន។')),
+        bulkNeedReason: @json($text('Please give a reason.', 'សូមបញ្ចូលមូលហេតុ។')),
+        bulkConfirm: @json($text('Change %n loans to "%s"?', 'ប្ដូរ %n កម្ចី ទៅ "%s" មែនទេ?')),
+        bulkDone: @json($text('Changed: %u · Already this status: %k · Not changed: %f', 'បានប្ដូរ៖ %u · មានស្ថានភាពនេះស្រាប់៖ %k · មិនបានប្ដូរ៖ %f')),
         statusFailed: @json($text('Failed to update status', 'ធ្វើបច្ចុប្បន្នភាពស្ថានភាពមិនបានសម្រេច')),
         deleteConfirm: @json($text('Delete this loan?', 'លុបកម្ចីនេះឬ?')),
         deleteFailed: @json($text('Failed to delete loan.', 'លុបកម្ចីមិនបានសម្រេច។')),
@@ -1669,6 +1697,15 @@ $(document).ready(function(){
         }
 
         $list.html(rows.map(mobileLoanCard).join(''));
+    }
+
+    function bulkChecks() { return $('#loan_list_table tbody .js-loan-bulk-check'); }
+    function updateBulkBar() {
+        var $all = bulkChecks();
+        var count = $all.filter(':checked').length;
+        $('#loanBulkCount').text(count);
+        $('#loanBulkBar').toggleClass('is-visible', count > 0);
+        $('.js-loan-bulk-all').prop({checked: count > 0 && count === $all.length, indeterminate: count > 0 && count < $all.length, disabled: !$all.length});
     }
 
     function moneyToNumber(value) {
@@ -1987,6 +2024,7 @@ $(document).ready(function(){
             var api = this.api();
             var rows = api.rows({page: 'current'}).data().toArray();
             renderMobileLoanList(rows);
+            updateBulkBar(); // a new page of rows starts with nothing ticked
             updateLoanStats(api);
 
             var json = api.ajax.json();
@@ -2205,6 +2243,50 @@ $(document).ready(function(){
             _token: $('meta[name=\"csrf-token\"]').attr('content'),
             status: $(this).data('status')
         }, function(){ loanTable.ajax.reload(); }).fail(function(){ alert(loanListText.statusFailed + '.'); });
+    });
+
+    $(document).on('change', '.js-loan-bulk-check', updateBulkBar);
+    $(document).on('change', '.js-loan-bulk-all', function(){
+        bulkChecks().prop('checked', this.checked);
+        updateBulkBar();
+    });
+    $('#loanBulkClear').on('click', function(){
+        bulkChecks().prop('checked', false);
+        updateBulkBar();
+    });
+    $('#loanBulkApply').on('click', function(){
+        var ids = bulkChecks().filter(':checked').map(function(){ return this.value; }).get();
+        var status = $('#loanBulkStatus').val();
+        var reason = $.trim($('#loanBulkReason').val());
+        if (!ids.length) return;
+        if (!status) { alert(loanListText.bulkChooseStatus); $('#loanBulkStatus').focus(); return; }
+        if ((status === 'cancelled' || status === 'rejected') && !reason) { alert(loanListText.bulkNeedReason); $('#loanBulkReason').focus(); return; }
+        var label = $('#loanBulkStatus option:selected').text();
+        if (!confirm(loanListText.bulkConfirm.replace('%n', ids.length).replace('%s', label))) return;
+
+        var $controls = $('#loanBulkBar').find('select, input, button').prop('disabled', true);
+        var $result = $('#loanBulkResult').hide().empty();
+        $.post("{{ route('loan-management.loans.bulk-status', [], false) }}", {
+            _token: $('meta[name="csrf-token"]').attr('content'),
+            ids: ids,
+            status: status,
+            reason: reason
+        }).done(function(res){
+            var failed = res.failed || [];
+            $result.append($('<strong>').text(loanListText.bulkDone.replace('%u', res.updated).replace('%k', res.unchanged).replace('%f', failed.length)));
+            if (failed.length) {
+                $result.append($('<ul>').append(failed.map(function(item){
+                    return $('<li>').append($('<strong>').text(item.loan_number), document.createTextNode(': ' + item.message));
+                })));
+            }
+            $result.show();
+            $('#loanBulkStatus, #loanBulkReason').val('');
+            loanTable.ajax.reload(null, false);
+        }).fail(function(xhr){
+            $result.text((xhr.responseJSON && xhr.responseJSON.message) || loanListText.statusFailed).show();
+        }).always(function(){
+            $controls.prop('disabled', false);
+        });
     });
 
     $(document).on('change', '.js-loan-status-select', function(){

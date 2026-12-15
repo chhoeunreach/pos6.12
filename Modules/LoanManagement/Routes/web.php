@@ -149,6 +149,7 @@ Route::middleware(['web', 'auth', 'SetSessionData', 'language', 'timezone', 'Adm
             Route::get('/loans/{loan}/edit/cambodia-address/villages', [CambodiaAddressController::class, 'villages'])->name('loan-management.loans.edit.cambodia-address.villages');
         });
         Route::delete('/loans/{loan}', [LoanInstallmentListController::class, 'destroy'])->middleware('loan.permission:loan_management.loans.delete|loan_management.delete')->name('loan-management.loans.destroy');
+        Route::post('/loans/bulk-status', [LoanInstallmentListController::class, 'bulkChangeStatus'])->middleware('loan.permission:loan_management.loans.approve|loan_management.approve')->name('loan-management.loans.bulk-status');
         Route::post('/loans/{loan}/status', [LoanInstallmentListController::class, 'changeStatus'])->middleware('loan.permission:loan_management.loans.approve|loan_management.approve')->name('loan-management.loans.status');
         Route::get('/loans/{loan}/convert-to-pos', [LoanInstallmentListController::class, 'convertToPos'])->middleware('loan.permission:loan_management.sell_convert|loan_management.edit')->name('loan-management.loans.convert-to-pos');
         Route::middleware('loan.permission:loan_management.payments.create|loan_management.payment|loan_management.view')->group(function () {

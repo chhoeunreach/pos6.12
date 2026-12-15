@@ -1382,7 +1382,13 @@ class LoanInstallmentListController extends Controller
                 $canDelete = $user instanceof \Illuminate\Contracts\Auth\Authenticatable
                     && \Illuminate\Support\Facades\Gate::forUser($user)->allows('loan_management.delete');
 
-                $actions = '<div class="btn-group btn-group-xs lm-loan-action-menu">';
+                // Only loans whose status the menu may change can be ticked for a bulk change.
+                $canApprove = $user instanceof \Illuminate\Contracts\Auth\Authenticatable
+                    && \Illuminate\Support\Facades\Gate::forUser($user)->allows('loan_management.approve');
+                $actions = $canApprove && count(LoanStatus::manualOptions($r->status ?? null)) > 1
+                    ? '<input type="checkbox" class="js-loan-bulk-check" value="'.(int) $r->id.'" aria-label="Select '.e($r->loan_number ?? $r->id).'"> '
+                    : '';
+                $actions .= '<div class="btn-group btn-group-xs lm-loan-action-menu">';
                 $actions .= '<button type="button" class="btn btn-xs btn-primary btn-flat js-loan-action-toggle" aria-expanded="false" title="Actions"><i class="fa fa-ellipsis-v"></i> <span class="hidden-xs">Action</span> <span class="caret"></span></button>';
                 $actions .= '<ul class="dropdown-menu lm-loan-action-dropdown" role="menu" style="display:none;">';
                 $actions .= '<li><a href="'.route('loan-management.loans.view', $r->id, false).'" class="js-loan-frame-modal" data-title="Installment Detail"><i class="fa fa-eye"></i> View</a></li>';
@@ -6143,16 +6149,77 @@ class LoanInstallmentListController extends Controller
         ]);
 
         abort_if(! $this->loanTableExists('loans'), 404);
-        $loanRow = DB::connection('mysql_loan')->table('loans')->where('id', $loan)->first();
-        abort_if(! $loanRow, 404);
+        $result = $this->applyManualStatus($loan, $payload['status'], trim((string) ($payload['reason'] ?? '')));
+        abort_if($result['missing'], 404);
 
-        $to = $payload['status'];
+        if ($result['error'] !== null) {
+            return response()->json(['success' => false, 'message' => $result['error']], 422);
+        }
+
+        return response()->json(['success' => true, 'message' => 'Status updated']);
+    }
+
+    /**
+     * Change the status of several loans. Each loan passes the same checks as a single change;
+     * a loan that fails is left as it is and reported, the others are still changed.
+     */
+    public function bulkChangeStatus(Request $request)
+    {
+        $payload = $request->validate([
+            'ids' => 'required|array|min:1|max:500',
+            'ids.*' => 'required|integer|min:1|distinct',
+            'status' => ['required', Rule::in(LoanStatus::ALL)],
+            'reason' => 'nullable|string|max:1000',
+        ]);
+        abort_if(! $this->loanTableExists('loans'), 404);
+
         $reason = trim((string) ($payload['reason'] ?? ''));
-        $errorMessage = null;
+        $ids = array_map('intval', $payload['ids']);
+        $numbers = DB::connection('mysql_loan')->table('loans')->whereIn('id', $ids)->pluck('loan_number', 'id');
+        $updated = 0;
+        $unchanged = 0;
+        $failed = [];
 
-        DB::connection('mysql_loan')->transaction(function () use ($loan, $to, $reason, &$errorMessage) {
+        foreach ($ids as $id) {
+            try {
+                $result = $this->applyManualStatus($id, $payload['status'], $reason);
+                $error = $result['missing'] ? 'Loan not found.' : $result['error'];
+            } catch (\Throwable $e) {
+                // Earlier loans are already saved: report this one and carry on.
+                report($e);
+                $error = 'Unexpected error. This loan was not changed.';
+            }
+
+            if ($error !== null) {
+                $failed[] = ['id' => $id, 'loan_number' => (string) ($numbers[$id] ?? '#'.$id), 'message' => $error];
+            } elseif ($result['changed']) {
+                $updated++;
+            } else {
+                $unchanged++;
+            }
+        }
+
+        return response()->json([
+            'success' => $failed === [],
+            'updated' => $updated,
+            'unchanged' => $unchanged,
+            'failed' => $failed,
+        ]);
+    }
+
+    /** @return array{changed: bool, missing: bool, error: ?string} */
+    protected function applyManualStatus(int $loan, string $to, string $reason): array
+    {
+        $errorMessage = null;
+        $missing = false;
+        $changed = false;
+
+        DB::connection('mysql_loan')->transaction(function () use ($loan, $to, $reason, &$errorMessage, &$missing, &$changed) {
             $lockedLoan = DB::connection('mysql_loan')->table('loans')->where('id', $loan)->lockForUpdate()->first();
-            abort_if(! $lockedLoan || ! empty($lockedLoan->deleted_at), 404);
+            if (! $lockedLoan || ! empty($lockedLoan->deleted_at)) {
+                $missing = true;
+                return;
+            }
 
             $from = LoanStatus::normalize($lockedLoan->status ?? null);
             if ($from === $to) {
@@ -6207,13 +6274,10 @@ class LoanInstallmentListController extends Controller
                 $to,
                 'Status changed from installment list'.($reason !== '' ? (': '.$reason) : '')
             );
+            $changed = true;
         });
 
-        if ($errorMessage !== null) {
-            return response()->json(['success' => false, 'message' => $errorMessage], 422);
-        }
-
-        return response()->json(['success' => true, 'message' => 'Status updated']);
+        return ['changed' => $changed, 'missing' => $missing, 'error' => $errorMessage];
     }
 
     public function destroy(int $loan)

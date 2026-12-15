@@ -109,6 +109,34 @@ class LoanWorkflowSafetyTest extends TestCase
         ], $extra)), 1);
     }
 
+    public function testBulkStatusChangesAllowedLoansAndReportsTheRest(): void
+    {
+        foreach ([2 => ['pending', 50], 3 => ['written_off', 0], 4 => ['active', 0]] as $id => [$status, $balance]) {
+            $this->db()->table('loans')->insert(['id' => $id, 'loan_number' => 'WF-00'.$id, 'customer_id' => 1, 'status' => $status, 'balance_amount' => $balance]);
+        }
+        $bulk = fn (array $ids, string $status, ?string $reason = null) => $this->controller
+            ->bulkChangeStatus($this->request(array_filter(['ids' => $ids, 'status' => $status, 'reason' => $reason])))->getData(true);
+
+        // Loan 1 still owes 110, 2 is pending, 3 is written off, 4 is fully paid, 99 does not exist.
+        $result = $bulk([1, 2, 3, 4, 99], 'completed');
+        $this->assertFalse($result['success']);
+        $this->assertSame(1, $result['updated']);
+        $this->assertSame([1, 2, 3, 99], array_column($result['failed'], 'id'));
+        $this->assertSame('WF-001', $result['failed'][0]['loan_number']);
+        $this->assertSame(
+            [1 => 'active', 2 => 'pending', 3 => 'written_off', 4 => 'completed'],
+            $this->db()->table('loans')->orderBy('id')->pluck('status', 'id')->all()
+        );
+        $this->assertSame([4], $this->db()->table('loan_status_logs')->pluck('loan_id')->map(fn ($id) => (int) $id)->all());
+
+        $result = $bulk([1, 2], 'active');
+        $this->assertSame([1, 1, []], [$result['updated'], $result['unchanged'], $result['failed']]);
+
+        $this->assertCount(2, $bulk([1, 2], 'cancelled')['failed'], 'a reason is required');
+        $this->assertCount(2, $bulk([1, 2], 'written_off')['failed'], 'write-off has its own action');
+        $this->assertSame(2, $bulk([1, 2], 'cancelled', 'Entered by mistake')['updated']);
+    }
+
     private function statusOf(Mixed $response): int
     {
         return method_exists($response, 'getStatusCode') ? $response->getStatusCode() : 200;
