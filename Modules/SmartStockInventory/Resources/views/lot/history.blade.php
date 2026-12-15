@@ -133,6 +133,9 @@
 @endsection
 
 @section('module_js')
+<script src="{{ asset('js/lot-price-quick-edit.js') }}?v={{ filemtime(public_path('js/lot-price-quick-edit.js')) }}" data-csrf="{{ csrf_token() }}"
+    data-save="{{ __('localcashierreport::report.finance_lot_price_save') }}" data-cancel="{{ __('localcashierreport::report.cancel') }}"
+    data-invalid="{{ __('localcashierreport::report.finance_lot_price_invalid') }}" data-error="{{ __('localcashierreport::report.finance_lot_price_error') }}"></script>
 <script>
     $(document).ready(function() {
         $('#lot_history_date_filter').daterangepicker(dateRangeSettings, function(start, end) {
@@ -199,6 +202,11 @@
                 { data: 'transaction_id', name: 'transaction_id', visible: false, searchable: false },
                 { data: 'transaction_type', name: 'transaction_type', visible: false, searchable: false },
             ],
+        });
+
+        document.addEventListener('lot-price-updated', function(event) {
+            event.preventDefault();
+            lotHistoryTable.ajax.reload(null, false);
         });
 
         $('#location_id, #movement_type').on('change', function() {

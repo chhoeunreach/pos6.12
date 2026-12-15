@@ -8,6 +8,7 @@ use App\Category;
 use App\Exports\ArrayExport;
 use App\Product;
 use App\Services\LotHistoryPrices;
+use Modules\SmartStockInventory\Services\LotHistoryPriceService;
 use App\Unit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -228,6 +229,7 @@ class LotController extends BaseSmartStockController
 
             $purchaseMovements = $purchaseMovements->select([
                 DB::raw('pl.purchase_price_inc_tax as unit_price'),
+                DB::raw('pl.id as price_line_id'),
                 DB::raw('t.transaction_date as movement_date'),
                 DB::raw("'purchase' as movement_type"),
                 DB::raw('1 as movement_sort'),
@@ -262,6 +264,7 @@ class LotController extends BaseSmartStockController
 
             $sellMovements = $sellMovements->select([
                 DB::raw('tsl.unit_price_inc_tax as unit_price'),
+                DB::raw('tsl.id as price_line_id'),
                 DB::raw('t.transaction_date as movement_date'),
                 DB::raw("'sell' as movement_type"),
                 DB::raw('4 as movement_sort'),
@@ -301,6 +304,7 @@ class LotController extends BaseSmartStockController
 
             $sellReturnMovements = $sellReturnMovements->select([
                 DB::raw('return_tsl.unit_price_inc_tax as unit_price'),
+                DB::raw('return_tsl.id as price_line_id'),
                 DB::raw('t.transaction_date as movement_date'),
                 DB::raw("'sell_return' as movement_type"),
                 DB::raw('5 as movement_sort'),
@@ -340,6 +344,7 @@ class LotController extends BaseSmartStockController
 
             $transferMovements = $transferMovements->select([
                 DB::raw('tsl.unit_price_inc_tax as unit_price'),
+                DB::raw('tsl.id as price_line_id'),
                 DB::raw('t.transaction_date as movement_date'),
                 DB::raw("'transfer' as movement_type"),
                 DB::raw('2 as movement_sort'),
@@ -382,6 +387,7 @@ class LotController extends BaseSmartStockController
             $applyCommonFilters($transferReceipts, 't');
             $transferReceipts = $transferReceipts->select([
                 DB::raw('pl.purchase_price_inc_tax as unit_price'),
+                DB::raw('pl.id as price_line_id'),
                 DB::raw('t.transaction_date as movement_date'),
                 DB::raw("'transfer' as movement_type"),
                 DB::raw('3 as movement_sort'),
@@ -421,6 +427,7 @@ class LotController extends BaseSmartStockController
 
             $adjustmentMovements = $adjustmentMovements->select([
                 DB::raw('sal.unit_price as unit_price'),
+                DB::raw('sal.id as price_line_id'),
                 DB::raw('t.transaction_date as movement_date'),
                 DB::raw("'adjustment' as movement_type"),
                 DB::raw('6 as movement_sort'),
@@ -464,7 +471,9 @@ class LotController extends BaseSmartStockController
             };
             $historyTable = DataTables::of($movementRows);
             foreach (LotHistoryPrices::COLUMNS as $column => $types) {
-                $historyTable->addColumn($column, fn ($row) => in_array($row->transaction_type, $types, true) ? $renderPrice($row) : '<span class="text-muted">—</span>');
+                $historyTable->addColumn($column, fn ($row) => in_array($row->transaction_type, $types, true)
+                    ? '<span class="lot-price-cell">'.$renderPrice($row).LotHistoryPriceService::button($request->user(), $row->transaction_type, $row->price_line_id, $row->unit_price).'</span>'
+                    : '<span class="text-muted">—</span>');
             }
 
             return $historyTable

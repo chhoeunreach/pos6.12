@@ -467,8 +467,16 @@
             } catch (error) { /* The browser keeps cross-origin documents isolated. */ }
         });
         purchaseModal.on('shown.bs.modal', function() { $('.modal-backdrop').last().css('z-index', 1060); });
+        var lotPriceChanged = false;
+        window.addEventListener('message', function(event) {
+            if (event.origin === window.location.origin && event.source === purchaseFrame[0].contentWindow && event.data && event.data.type === 'financial-purchase-cost-updated') lotPriceChanged = edited = true;
+        });
         purchaseModal.on('hidden.bs.modal', function() {
             purchaseFrame.attr('src', 'about:blank');
+            if (lotPriceChanged) {
+                lotPriceChanged = false;
+                if (modal.hasClass('in')) load(page);
+            }
             if (modal.hasClass('in')) {
                 $('body').addClass('modal-open');
                 var instance = modal.data('bs.modal');

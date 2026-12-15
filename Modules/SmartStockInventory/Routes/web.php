@@ -118,6 +118,7 @@ Route::middleware([
     Route::get('/lot', ['\Modules\SmartStockInventory\Http\Controllers\LotController', 'index'])->name('ssi.lot.index');
     Route::get('/lot/export', ['\Modules\SmartStockInventory\Http\Controllers\LotController', 'export'])->name('ssi.lot.export');
     Route::get('/lot/history/{lot}', ['\Modules\SmartStockInventory\Http\Controllers\LotController', 'history'])->name('ssi.lot.history');
+    Route::put('/lot/price/{type}/{line}', [\Modules\SmartStockInventory\Http\Controllers\LotPriceController::class, 'update'])->where(['type' => 'purchase|opening_stock|production_purchase|sell|sell_transfer|purchase_transfer|sell_return|stock_adjustment', 'line' => '[0-9]+'])->name('ssi.lot.price.update');
     Route::post('/lot/update', ['\Modules\SmartStockInventory\Http\Controllers\LotController', 'updateLot'])->name('ssi.lot.update');
 
     Route::get('/stock-reports/sell/purchase-cost/{sourceName}/{line}', [StockPurchaseCostController::class, 'edit'])->where(['sourceName' => 'main', 'line' => '[0-9]+'])->name('ssi.report.purchase_cost.edit');

@@ -234,6 +234,7 @@ class SmartStockAccessMiddleware
             'ssi.lot.index' => 'stock_inventory.view',
             'ssi.lot.export' => 'stock_inventory.export',
             'ssi.lot.history' => 'stock_inventory.view',
+            'ssi.lot.price.update' => 'stock_inventory.view',
             'ssi.lot.update' => 'stock_inventory.update',
             'ssi.sku.index' => 'stock_inventory.view',
             'ssi.sku.history' => 'stock_inventory.view',

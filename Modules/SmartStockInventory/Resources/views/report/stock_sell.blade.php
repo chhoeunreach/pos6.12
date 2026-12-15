@@ -257,6 +257,11 @@
                 if (window.parent !== window) window.parent.postMessage({type: 'financial-purchase-cost-updated'}, window.location.origin);
             }
         });
+        window.addEventListener('message', function(event) {
+            if (event.origin !== window.location.origin || event.source !== purchaseFrame[0].contentWindow || !event.data || event.data.type !== 'financial-purchase-cost-updated') return;
+            stock_sell_report_table.ajax.reload(null, false);
+            if (window.parent !== window) window.parent.postMessage(event.data, window.location.origin);
+        });
         $(document).on('click', '.ssi-lot-history-link', function(event) {
             event.preventDefault();
             $('#ssi-purchase-reference-title').text($(this).attr('title'));

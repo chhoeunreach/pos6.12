@@ -109,7 +109,7 @@ class SkuSalePriceService
      * New invoice totals after the line subtotals (incl. item tax) changed by $delta.
      * Keeps the invoice discount, order tax rate, packing charge and rounding rules.
      */
-    public function totalsAfterLineChange(int $business, $sale, float $delta): array
+    public function totalsAfterLineChange(int $business, $sale, float $delta, bool $roundInvoice = true): array
     {
         $transaction = (int) $sale->id;
         $oldSubtotal = (float) $sale->total_before_tax;
@@ -128,7 +128,7 @@ class SkuSalePriceService
         $unrounded = (float) $sale->final_total - (float) ($sale->round_off_amount ?? 0) + $delta - ($discount - $oldDiscount) + ($tax - (float) $sale->tax_amount) + $packingDelta;
         $settings = DB::table('business')->where('id', $business)->value('pos_settings');
         $settings = is_string($settings) ? json_decode($settings, true) : (array) $settings;
-        $multiple = (float) ($settings['amount_rounding_method'] ?? 0);
+        $multiple = $roundInvoice ? (float) ($settings['amount_rounding_method'] ?? 0) : 0;
         $final = round($multiple > 0 ? round($unrounded / $multiple, 0, PHP_ROUND_HALF_UP) * $multiple : $unrounded, 4);
         abort_if($final < 0, 422, 'The invoice total cannot be negative.');
         $paid = (float) DB::table('transaction_payments')->where('transaction_id', $transaction)

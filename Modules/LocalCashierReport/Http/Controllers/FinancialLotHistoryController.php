@@ -31,7 +31,7 @@ class FinancialLotHistoryController extends Controller
             ->where('pl.variation_id', $variation)->where('pl.lot_number', $lot);
         $receipts = $scope($db->table('purchase_lines as pl')->join('transactions as t', 't.id', '=', 'pl.transaction_id'))
             ->whereIn('t.type', ['purchase', 'opening_stock', 'production_purchase', 'purchase_transfer'])->where('t.status', 'received')
-            ->select('t.id', 't.transaction_date', 't.type', 't.ref_no as reference', 't.location_id')
+            ->select('t.id', 'pl.id as line_id', 't.transaction_date', 't.type', 't.ref_no as reference', 't.location_id')
             ->selectRaw('pl.quantity as qty_in, 0 as qty_out, pl.purchase_price_inc_tax as unit_price')->get();
         $sales = $scope($db->table('transaction_sell_lines as line')->join('transactions as t', 't.id', '=', 'line.transaction_id')
             ->join('transaction_sell_lines as sold', 'sold.id', '=', DB::raw("CASE WHEN t.type = 'sell_return' THEN COALESCE(line.parent_sell_line_id, line.id) ELSE line.id END"))
@@ -49,7 +49,7 @@ class FinancialLotHistoryController extends Controller
         if (Schema::connection($connection)->hasTable('stock_adjustment_lines')) {
             $adjustments = $scope($db->table('transaction_sell_lines_purchase_lines as a')->join('purchase_lines as pl', 'pl.id', '=', 'a.purchase_line_id')
                 ->join('stock_adjustment_lines as line', 'line.id', '=', 'a.stock_adjustment_line_id')->join('transactions as t', 't.id', '=', 'line.transaction_id'))
-                ->where('t.type', 'stock_adjustment')->select('t.id', 't.transaction_date', 't.type', 't.ref_no as reference', 't.location_id')
+                ->where('t.type', 'stock_adjustment')->select('t.id', 'line.id as line_id', 't.transaction_date', 't.type', 't.ref_no as reference', 't.location_id')
                 ->selectRaw('0 as qty_in, a.quantity as qty_out, line.unit_price as unit_price')->get();
             $movements = $movements->concat($adjustments);
         }
