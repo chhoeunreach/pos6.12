@@ -303,6 +303,8 @@
     .lm-loan-list-filter.collapsed .lm-loan-list-filter-body {
         display: none;
     }
+    /* Read-only because it opens the calendar, not because it is disabled. */
+    #allLoansDateRange[readonly] { background: #fff !important; color: #0f172a; cursor: pointer; }
     .lm-loan-list-field label {
         font-size: 12px;
         font-weight: 700;

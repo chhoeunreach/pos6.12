@@ -3509,3 +3509,48 @@ body.lm-language-km .lm-brand-text small { font-size: 11.5px; }
     white-space: nowrap; padding: 0 6px; width: auto;
     font-family: "Inter", system-ui, sans-serif; font-size: 10px; letter-spacing: .02em;
 }
+
+/* Date range picker, same look on every loan page. Without explicit colours the month / year lists turn black on computers in dark mode. */
+body .daterangepicker {
+    color-scheme: light;
+    overflow: hidden;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    background: #fff;
+    color: #0f172a;
+    box-shadow: 0 18px 44px rgba(15, 23, 42, .18);
+    font-family: 'Kantumruy Pro', -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+}
+body .daterangepicker::before, body .daterangepicker::after { display: none; }
+body .daterangepicker .calendar-table { border: 0; background: #fff; }
+body .daterangepicker .calendar-table th { color: #64748b; font-weight: 700; }
+body .daterangepicker .calendar-table th.month { color: #0f172a; }
+body .daterangepicker select.monthselect,
+body .daterangepicker select.yearselect {
+    height: 30px;
+    padding: 0 6px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    background: #fff;
+    color: #0f172a;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+}
+body .daterangepicker select.monthselect { width: 48%; }
+body .daterangepicker select.yearselect { width: 48%; }
+body .daterangepicker select.monthselect:focus,
+body .daterangepicker select.yearselect:focus { border-color: var(--lm-primary, #2563eb); outline: 0; }
+body .daterangepicker td.available:hover, body .daterangepicker th.available:hover { border-radius: 8px; background: #f1f5f9; }
+body .daterangepicker td.in-range { background: #f1f5f9; color: #0f172a; }
+body .daterangepicker td.off, body .daterangepicker td.off.in-range { background: #fff; color: #cbd5e1; }
+body .daterangepicker td.active, body .daterangepicker td.active:hover { border-radius: 8px; background: var(--lm-primary, #2563eb); color: #fff; }
+body .daterangepicker td.off.start-date, body .daterangepicker td.off.end-date { background: #fff; color: #cbd5e1; }
+body .daterangepicker .ranges { margin: 0; padding: 8px; }
+body .daterangepicker .ranges ul { width: 165px; }
+body .daterangepicker .ranges li { margin-bottom: 2px; padding: 7px 10px; border-radius: 8px; color: #334155; font-size: 12px; font-weight: 600; }
+body .daterangepicker .ranges li:hover { background: #f1f5f9; color: #0f172a; }
+body .daterangepicker .ranges li.active { background: var(--lm-primary, #2563eb); color: #fff; }
+body .daterangepicker .drp-buttons { padding: 10px 12px; border-top: 1px solid #e2e8f0; background: #f8fafc; }
+body .daterangepicker .drp-selected { color: #475569; font-weight: 700; }
+body .daterangepicker .drp-buttons .btn { padding: 6px 14px; border-radius: 8px; }
