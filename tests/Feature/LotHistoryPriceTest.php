@@ -15,6 +15,8 @@ use Tests\TestCase;
 
 class LotHistoryPriceTest extends TestCase
 {
+    use \Tests\Support\CreatesActivityLog;
+
     private $original;
     private $user;
 
@@ -44,9 +46,9 @@ class LotHistoryPriceTest extends TestCase
             $t->double('pp_without_discount')->default(100); $t->double('purchase_price')->default(100); $t->double('purchase_price_inc_tax')->default(100); $t->timestamps();
         });
         Schema::create('stock_adjustment_lines', function (Blueprint $t) {
-            $t->integer('id'); $t->integer('transaction_id'); $t->double('quantity'); $t->double('unit_price')->nullable(); $t->timestamps();
+            $t->integer('id'); $t->integer('transaction_id'); $t->integer('variation_id')->default(7); $t->integer('lot_no_line_id')->nullable(); $t->double('quantity'); $t->double('unit_price')->nullable(); $t->timestamps();
         });
-        Schema::create('transaction_sell_lines_purchase_lines', function (Blueprint $t) { $t->integer('sell_line_id')->nullable(); $t->integer('purchase_line_id'); $t->double('quantity')->default(1); });
+        Schema::create('transaction_sell_lines_purchase_lines', function (Blueprint $t) { $t->integer('sell_line_id')->nullable(); $t->integer('stock_adjustment_line_id')->nullable(); $t->integer('purchase_line_id'); $t->double('quantity')->default(1); });
         Schema::create('transaction_payments', function (Blueprint $t) { $t->integer('transaction_id'); $t->double('amount'); $t->boolean('is_return')->default(false); });
         Schema::create('business', function (Blueprint $t) { $t->integer('id'); $t->text('pos_settings')->nullable(); });
         Schema::create('smart_stock_action_logs', function (Blueprint $t) {
@@ -55,6 +57,8 @@ class LotHistoryPriceTest extends TestCase
             foreach (['user_name', 'module_name', 'table_name', 'action_type', 'reference_type', 'old_data', 'new_data', 'reason', 'ip_address'] as $column) { $t->text($column)->nullable(); }
             $t->timestamps(); $t->softDeletes();
         });
+        $this->createActivityLog();
+        DB::table('variations')->insert(['id' => 7, 'sub_sku' => 'SKU-7']);
         DB::table('business')->insert(['id' => 1, 'pos_settings' => json_encode(['amount_rounding_method' => 5])]);
         DB::table('purchase_lines')->insert(['id' => 1, 'transaction_id' => 1, 'lot_number' => 'LOT-A']);
         DB::table('purchase_lines')->insert(['id' => 2, 'transaction_id' => 1, 'lot_number' => 'LOT-B']);
@@ -215,6 +219,37 @@ class LotHistoryPriceTest extends TestCase
         foreach (['purchase', 'sell', 'sell_transfer', 'sell_return', 'stock_adjustment'] as $type) {
             $this->assertSame('', LotHistoryPriceService::button($this->user, $type, 1, 100));
         }
+    }
+
+    public function test_every_price_change_is_recorded_with_user_lot_and_both_prices(): void
+    {
+        app()->setLocale('en');
+        $this->transfer();
+        DB::table('transactions')->insert(['id' => 10, 'type' => 'sell', 'final_total' => 100, 'total_before_tax' => 100]);
+        DB::table('transaction_sell_lines')->insert(['id' => 101, 'transaction_id' => 10, 'lot_no_line_id' => 1]);
+        DB::table('transactions')->insert(['id' => 30, 'type' => 'sell_return', 'final_total' => 100, 'total_before_tax' => 100]);
+        DB::table('transaction_sell_lines')->insert(['id' => 301, 'transaction_id' => 30, 'parent_sell_line_id' => 99, 'lot_no_line_id' => 1]);
+        DB::table('transactions')->insert(['id' => 40, 'type' => 'stock_adjustment', 'final_total' => 100]);
+        DB::table('stock_adjustment_lines')->insert(['id' => 401, 'transaction_id' => 40, 'quantity' => 1, 'unit_price' => 100]);
+        DB::table('transaction_sell_lines_purchase_lines')->insert(['stock_adjustment_line_id' => 401, 'purchase_line_id' => 1]);
+        foreach ([['sell', 101, 10, 'Sell Price'], ['sell_transfer', 201, 20, 'Transfer Price'], ['sell_return', 301, 30, 'Return Price'], ['stock_adjustment', 401, 40, 'Adjustment Price']] as $index => [$type, $line, $document, $label]) {
+            $this->save($type, $line, 100, 120.5);
+            $log = $this->lastActivity();
+            $this->assertSame($index + 1, DB::table('activity_log')->count(), $type);
+            $this->assertSame($label.' · SKU-7 · LOT-A: 100.00 → 120.50', $log->properties['update_note']);
+            $this->assertEquals([$document, 7, 1, 'edited'], [$log->subject_id, $log->causer_id, $log->business_id, $log->description]);
+            $this->assertNotEquals($log->properties['old']['final_total'], $log->properties['attributes']['final_total']);
+        }
+    }
+
+    public function test_price_is_not_saved_when_its_history_cannot_be_written(): void
+    {
+        $this->transfer();
+        Schema::drop('activity_log');
+        try { $this->save('sell_transfer', 201, 100, 130); $this->fail('Expected the missing log to stop the change'); }
+        catch (\Illuminate\Database\QueryException $e) {}
+        $this->assertEquals(100, DB::table('transaction_sell_lines')->where('id', 201)->value('unit_price_inc_tax'));
+        $this->assertEquals(310, DB::table('transactions')->where('id', 20)->value('final_total'));
     }
 
     public function test_edit_button_targets_the_exact_line(): void

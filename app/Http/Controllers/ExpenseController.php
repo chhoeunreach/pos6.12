@@ -558,6 +558,7 @@ class ExpenseController extends Controller
                 //Delete Cash register transactions
                 $expense->cash_register_payments()->delete();
 
+                $this->transactionUtil->activityLog($expense, 'deleted', null, ['id' => $expense->id, 'ref_no' => $expense->ref_no, 'update_note' => __('lang_v1.expense').': '.$expense->final_total], false);
                 $expense->delete();
 
                 //Delete account transactions

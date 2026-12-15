@@ -13,6 +13,8 @@ use Tests\TestCase;
 
 class SkuSalePriceTest extends TestCase
 {
+    use \Tests\Support\CreatesActivityLog;
+
     private $original;
     private $user;
 
@@ -46,6 +48,8 @@ class SkuSalePriceTest extends TestCase
             foreach (['user_name', 'module_name', 'table_name', 'action_type', 'reference_type', 'old_data', 'new_data', 'reason', 'ip_address'] as $column) { $t->text($column)->nullable(); }
             $t->timestamps(); $t->softDeletes();
         });
+        Schema::create('purchase_lines', function (Blueprint $t) { $t->integer('id'); $t->string('lot_number')->nullable(); });
+        $this->createActivityLog();
         Schema::create('variation_location_details', function (Blueprint $t) { $t->integer('variation_id'); $t->double('qty_available'); });
         DB::table('transactions')->insert(['id' => 1]);
         DB::table('transaction_sell_lines')->insert(['id' => 11]);

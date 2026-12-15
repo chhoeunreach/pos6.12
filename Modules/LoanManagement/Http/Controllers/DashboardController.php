@@ -1534,6 +1534,7 @@ class DashboardController extends Controller
             'filters' => $filters,
             'loans' => $loans = $this->adminLoanDetailRows($filters, $group),
             'total' => max($this->adminDetailTotal, $loans->count()),
+            'years' => $this->adminLoanYearOptions($year),
             'locations' => $this->loanReportLocationOptions(),
             'isKhmer' => $this->loanReportIsKhmer(),
         ]);
@@ -4786,6 +4787,24 @@ class DashboardController extends Controller
         return $totals;
     }
 
+    /** Years for the detail page's filter, newest first: first loan year to this year, plus the year shown. */
+    protected function adminLoanYearOptions(int $shown): array
+    {
+        $now = (int) now()->format('Y');
+        $first = (int) substr((string) DB::connection('mysql_loan')->table('loans')
+            ->whereNull('deleted_at')->where('loan_date', '>=', '2000-01-01')->min('loan_date'), 0, 4) ?: $now;
+        $years = range(max($now, $first), min($now, $first));
+        if (! in_array($shown, $years, true)) {
+            $years[] = $shown;
+            rsort($years);
+        }
+
+        return $years;
+    }
+
+    /** The detail page sorts and searches in the browser, so it needs the whole year, not a first page. */
+    protected const ADMIN_DETAIL_LIMIT = 20000;
+
     protected function adminLoanDetailRows(array $filters, string $group)
     {
         if (! Schema::connection('mysql_loan')->hasTable('loans')) {
@@ -4868,7 +4887,7 @@ class DashboardController extends Controller
             )
             ->orderByDesc('l.'.$dateColumn)
             ->orderByDesc('l.id')
-            ->limit(1000)
+            ->limit(self::ADMIN_DETAIL_LIMIT)
             ->get();
 
         // Products and counts in a few queries for the whole list, not four per loan.

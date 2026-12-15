@@ -3,6 +3,7 @@
 namespace Modules\SmartStockInventory\Services;
 
 use App\Events\SellCreatedOrModified;
+use App\Services\DocumentActivityLog;
 use App\Transaction;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -76,7 +77,8 @@ class SkuSalePriceService
             $prices = collect($data['prices'])->keyBy('id');
             $ids = array_map('intval', $prices->keys()->all()); sort($ids);
             abort_unless($ids === $lines->pluck('id')->map(fn ($id) => (int) $id)->sort()->values()->all(), 422, 'The sale lines do not match this SKU.');
-            $delta = 0;
+            $delta = 0; $notes = [];
+            $lots = DB::table('purchase_lines')->whereIn('id', $lines->pluck('lot_no_line_id')->filter()->all())->pluck('lot_number', 'id');
             foreach ($lines as $line) {
                 $price = round((float) $prices[$line->id]['unit_price'], 4);
                 $discount = (float) $line->line_discount_amount;
@@ -89,6 +91,9 @@ class SkuSalePriceService
                 }
                 $base = round($base, 4); $tax = round($base * $rate, 4); $inclusive = round($base + $tax, 4);
                 $delta += (float) $line->quantity * ($inclusive - (float) $line->unit_price_inc_tax);
+                if (abs($inclusive - (float) $line->unit_price_inc_tax) > .00001) {
+                    $notes[] = DocumentActivityLog::price('sell_price', $variation, $lots[$line->lot_no_line_id] ?? null, $line->unit_price_inc_tax, $inclusive);
+                }
                 DB::table('transaction_sell_lines')->where('id', $line->id)->update([
                     'unit_price_before_discount' => $price, 'unit_price' => $base, 'item_tax' => $tax,
                     'unit_price_inc_tax' => $inclusive, 'updated_at' => now(),
@@ -101,6 +106,7 @@ class SkuSalePriceService
                 'action_type' => 'update_sku_sale_unit_price', 'reference_type' => 'transactions', 'reference_id' => $transaction,
                 'old_data' => json_encode(['sale' => $sale, 'lines' => $lines]), 'new_data' => json_encode(['sale' => $updates, 'prices' => $data['prices']]),
                 'reason' => 'SKU history unit price update', 'ip_address' => $ip]);
+            DocumentActivityLog::edited($sale, $user, $notes);
             SellCreatedOrModified::dispatch(Transaction::findOrFail($transaction));
         });
     }

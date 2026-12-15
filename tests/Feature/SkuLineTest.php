@@ -16,6 +16,8 @@ use Tests\TestCase;
 
 class SkuLineTest extends TestCase
 {
+    use \Tests\Support\CreatesActivityLog;
+
     private $original;
     private $user;
     private $productUtil;
@@ -62,6 +64,7 @@ class SkuLineTest extends TestCase
         Schema::create('units', function (Blueprint $t) { $t->integer('id'); $t->boolean('allow_decimal')->default(false); });
         Schema::create('variation_location_details', function (Blueprint $t) { $t->integer('variation_id'); $t->integer('location_id'); $t->double('qty_available'); });
         Schema::create('tax_rates', function (Blueprint $t) { $t->integer('id'); $t->integer('business_id'); $t->double('amount'); });
+        $this->createActivityLog();
         Schema::create('smart_stock_action_logs', function (Blueprint $t) {
             $t->increments('id');
             foreach (['user_id', 'business_id', 'location_id', 'record_id', 'reference_id'] as $column) { $t->integer($column)->nullable(); }

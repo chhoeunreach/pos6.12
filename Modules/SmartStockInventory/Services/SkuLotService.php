@@ -2,6 +2,7 @@
 
 namespace Modules\SmartStockInventory\Services;
 
+use App\Services\DocumentActivityLog;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Modules\SmartStockInventory\Models\SmartStockActionLog;
@@ -76,7 +77,7 @@ class SkuLotService
                 ->whereIn('t.location_id', $locationIds)->where('t.status', 'received')
                 ->whereIn('t.type', ['purchase', 'opening_stock', 'purchase_transfer', 'production_purchase'])
                 ->where('pl.variation_id', $variationId)->where('pl.id', $lineId)
-                ->select('pl.id', 'pl.lot_number', 't.location_id')->lockForUpdate()->first();
+                ->select('pl.id', 'pl.lot_number', 't.location_id', 't.id as transaction_id')->lockForUpdate()->first();
             abort_unless($line, 404);
             if ((string) $line->lot_number !== (string) ($data['original_lot_number'] ?? '')) {
                 throw ValidationException::withMessages(['lot_number' => 'This lot was updated by another user. Refresh the history before editing it.']);
@@ -96,6 +97,10 @@ class SkuLotService
                 'action_type' => 'update_sku_lot', 'reference_type' => 'purchase_lines', 'reference_id' => $lineId,
                 'old_data' => json_encode(['lot_number' => $line->lot_number]), 'new_data' => json_encode(['lot_number' => $lot]),
                 'reason' => $data['reason'], 'ip_address' => $ip,
+            ]);
+            $document = DB::table('transactions')->where('id', $line->transaction_id)->first();
+            DocumentActivityLog::edited($document, $user, [
+                DocumentActivityLog::line('Lot', $variationId, null).': '.($line->lot_number ?: '—').' → '.$lot, $data['reason'],
             ]);
         });
     }

@@ -759,6 +759,7 @@ class SellReturnController extends Controller
                         }
                     }
 
+                    $this->transactionUtil->activityLog($sell_return, 'deleted', null, ['id' => $sell_return->id, 'ref_no' => $sell_return->invoice_no, 'update_note' => __('lang_v1.sell_return').': '.$sell_return->final_total], false);
                     $sell_return->delete();
                     foreach ($transaction_payments as $payment) {
                         event(new TransactionPaymentDeleted($payment));

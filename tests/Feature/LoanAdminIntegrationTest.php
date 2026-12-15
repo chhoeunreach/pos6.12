@@ -208,6 +208,8 @@ class LoanAdminIntegrationTest extends TestCase
         $this->assertFalse(\Illuminate\Support\Facades\Route::has('loan-management.customers.telegram.link'));
         $html = view('loanmanagement::admin_loan.details', [
             'year' => 2026, 'group' => 'all', 'isKhmer' => false,
+            'years' => [2026, 2025], 'locations' => ['loan:1' => 'Test Branch'],
+            'filters' => ['month' => 2, 'location_id' => 'loan:1', 'search' => ''],
             'loans' => collect([(object) [
                 'id' => 1, 'customer_id' => 1, 'loan_number' => 'TEST-001',
                 'loan_date' => '2026-01-01', 'customer_name' => 'Test Customer',
@@ -219,5 +221,8 @@ class LoanAdminIntegrationTest extends TestCase
         $this->assertStringContainsString('TEST-001', $html);
         $this->assertStringContainsString('data-edit-modal-url=', $html);
         $this->assertStringNotContainsString('data-telegram-link-url=', $html);
+        foreach (['year' => '2026', 'month' => '2', 'group' => 'all', 'location_id' => 'loan:1'] as $name => $value) {
+            $this->assertMatchesRegularExpression('/<select name="'.$name.'".*?<option value="'.$value.'"\s+selected/s', $html, $name.' filter keeps its value');
+        }
     }
 }

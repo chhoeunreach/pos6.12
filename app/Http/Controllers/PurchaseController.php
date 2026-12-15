@@ -1513,6 +1513,7 @@ class PurchaseController extends Controller
                 throw new \App\Exceptions\PurchaseSellMismatch('Invalid purchase location.');
             }
             $before_status = $transaction->status;
+            $transaction_before = $transaction->replicate();
 
             $update_data['status'] = $request->input('status');
 
@@ -1529,6 +1530,7 @@ class PurchaseController extends Controller
 
             //Adjust stock over selling if found
             $this->productUtil->adjustStockOverSelling($transaction);
+            $this->transactionUtil->activityLog($transaction, 'edited', $transaction_before);
 
             DB::commit();
 

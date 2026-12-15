@@ -755,6 +755,7 @@ class StockAdjustmentController extends Controller
 
                     $this->transactionUtil->mapPurchaseQuantityForDeleteStockAdjustment($line_ids);
                 }
+                $this->transactionUtil->activityLog($stock_adjustment, 'deleted', null, ['id' => $stock_adjustment->id, 'ref_no' => $stock_adjustment->ref_no, 'update_note' => __('stock_adjustment.stock_adjustment').': '.$stock_adjustment->final_total], false);
                 $stock_adjustment->delete();
 
                 event( new StockAdjustmentCreatedOrModified($stock_adjustment, 'deleted'));
@@ -898,6 +899,7 @@ class StockAdjustmentController extends Controller
                     'location_id' => $purchase_line->transaction->location_id,
                 ];
                 $this->transactionUtil->mapPurchaseSell($business, $stock_adjustment->stock_adjustment_lines, 'stock_adjustment', false, $purchase_line->id);
+                $this->transactionUtil->activityLog($stock_adjustment, 'added', null, ['update_note' => 'Expired stock removed · Lot '.($purchase_line->lot_number ?: '—').' · Qty '.(float) $qty_unsold], false);
 
                 DB::commit();
 

@@ -4,6 +4,7 @@ namespace Modules\SmartStockInventory\Services;
 
 use App\Events\StockAdjustmentCreatedOrModified;
 use App\Events\StockTransferCreatedOrModified;
+use App\Services\DocumentActivityLog;
 use App\Transaction;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -102,6 +103,7 @@ class LotHistoryPriceService
             $totals = $this->sales->totalsAfterLineChange($business, $return, $delta, false);
             DB::table('transactions')->where('id', $return->id)->update($totals);
             $this->log($return, $user, $ip, 'sell_return', $row, $price, $totals);
+            DocumentActivityLog::edited($return, $user, [DocumentActivityLog::price('return_price', $row->variation_id, $this->lotNumber($row->lot_no_line_id), $row->unit_price_inc_tax, $price)]);
         });
     }
 
@@ -119,6 +121,8 @@ class LotHistoryPriceService
             $totals = ['final_total' => round((float) $adjustment->final_total + $delta, 4), 'updated_at' => now()];
             DB::table('transactions')->where('id', $adjustment->id)->update($totals);
             $this->log($adjustment, $user, $ip, 'adjustment', $row, $price, $totals);
+            $lot = $row->lot_no_line_id ?: DB::table('transaction_sell_lines_purchase_lines')->where('stock_adjustment_line_id', $line)->value('purchase_line_id');
+            DocumentActivityLog::edited($adjustment, $user, [DocumentActivityLog::price('adjustment_price', $row->variation_id, $this->lotNumber($lot), $row->unit_price, $price)]);
 
             return (int) $adjustment->id;
         });
@@ -160,6 +164,8 @@ class LotHistoryPriceService
                 DB::table('transactions')->where('id', $transfer->id)->update($totals);
                 $this->log($transfer, $user, $ip, 'transfer', $row, $price, $totals);
             }
+            // Users open a transfer by its sending document, so that is where its history is kept.
+            DocumentActivityLog::edited($source, $user, [DocumentActivityLog::price('transfer_price', $receiptLine->variation_id, $receiptLine->lot_number, $sellLine->unit_price_inc_tax, $price)]);
 
             return (int) $source->id;
         });
@@ -225,6 +231,11 @@ class LotHistoryPriceService
             ->when($type === 'sell_transfer', fn ($q) => $q->where('status', 'final'))
             ->when($owner !== null, fn ($q) => $q->where('created_by', $owner))
             ->where('id', DB::table($table)->where('id', $line)->value('transaction_id'));
+    }
+
+    private function lotNumber($purchaseLine): ?string
+    {
+        return $purchaseLine ? DB::table('purchase_lines')->where('id', $purchaseLine)->value('lot_number') : null;
     }
 
     private function assertEditPeriod($document): void

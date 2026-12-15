@@ -14,6 +14,8 @@ use Tests\TestCase;
 
 class SkuManagementTest extends TestCase
 {
+    use \Tests\Support\CreatesActivityLog;
+
     private $originalConnection;
 
     protected function setUp(): void
@@ -155,6 +157,7 @@ class SkuManagementTest extends TestCase
         Schema::create('transaction_sell_lines_purchase_lines', function (Blueprint $table) {
             $table->integer('sell_line_id')->nullable(); $table->integer('stock_adjustment_line_id')->nullable(); $table->integer('purchase_line_id');
         });
+        $this->createActivityLog();
         Schema::create('smart_stock_action_logs', function (Blueprint $table) {
             $table->increments('id');
             foreach (['user_id', 'business_id', 'location_id', 'record_id', 'reference_id'] as $column) { $table->integer($column)->nullable(); }

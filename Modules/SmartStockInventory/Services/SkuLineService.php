@@ -4,6 +4,7 @@ namespace Modules\SmartStockInventory\Services;
 
 use App\Events\PurchaseCreatedOrModified;
 use App\Events\SellCreatedOrModified;
+use App\Services\DocumentActivityLog;
 use App\Transaction;
 use App\TransactionSellLine;
 use App\Utils\ProductUtil;
@@ -461,5 +462,13 @@ class SkuLineService
             'location_id' => $transaction->location_id, 'module_name' => 'SmartStockInventory', 'table_name' => 'transactions',
             'record_id' => $transaction->id, 'action_type' => $action, 'reference_type' => 'transactions', 'reference_id' => $transaction->id,
             'old_data' => json_encode($old), 'new_data' => json_encode($new), 'reason' => $reason, 'ip_address' => $ip]);
+        $line = (object) ($new['line'] ?? $old['line'] ?? []);
+        $lot = $line->lot_number ?? (!empty($line->lot_no_line_id) ? DB::table('purchase_lines')->where('id', $line->lot_no_line_id)->value('lot_number') : null);
+        $quantity = isset($new['line_quantity']) ? DocumentActivityLog::number($line->quantity).' → '.DocumentActivityLog::number($new['line_quantity'])
+            : DocumentActivityLog::number($line->quantity ?? 0);
+        DocumentActivityLog::edited($transaction, $user, [
+            DocumentActivityLog::line(ucfirst(str_replace(['_sku', '_'], ['', ' '], $action)), $line->variation_id ?? null, $lot).' · Qty '.$quantity,
+            $reason,
+        ]);
     }
 }

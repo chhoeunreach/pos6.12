@@ -421,6 +421,7 @@ class PurchaseReturnController extends Controller
                 }
 
                 //Delete Transaction
+                $this->transactionUtil->activityLog($purchase_return, 'deleted', null, ['id' => $purchase_return->id, 'ref_no' => $purchase_return->ref_no, 'update_note' => __('lang_v1.purchase_return').': '.$purchase_return->final_total], false);
                 $purchase_return->delete();
 
                 //Delete account transactions

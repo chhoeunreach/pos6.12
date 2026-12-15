@@ -140,6 +140,11 @@ class FinancialPurchaseCostController extends Controller
                 $activity->subject_type = Transaction::class;
                 $activity->subject_id = $purchase->id;
                 $activity->business_id = $business;
+                if ($sourceName === 'main') {
+                    // Accessory and service databases number their users separately, so only the main log can name this user.
+                    $activity->causer_type = (new \App\User)->getMorphClass();
+                    $activity->causer_id = $request->user()->id;
+                }
                 $activity->properties = ['dashboard_actor_id' => $request->user()->id, 'dashboard_source' => 'main', 'purchase_source' => $sourceName,
                     'old' => ['purchase_costs' => array_values(array_filter($before, fn ($row) => $row['transaction_id'] == $purchase->id))],
                     'attributes' => ['purchase_costs' => $allLines->whereIn('id', $ids)->values()->all()]];

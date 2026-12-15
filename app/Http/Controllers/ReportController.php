@@ -4390,12 +4390,15 @@ class ReportController extends Controller
             'purchase_return' => __('lang_v1.purchase_return'),
             'sell_transfer' => __('lang_v1.stock_transfer'),
             'stock_adjustment' => __('stock_adjustment.stock_adjustment'),
+            'opening_stock' => __('lang_v1.opening_stock'),
             'expense' => __('lang_v1.expense'),
         ];
 
         if (request()->ajax()) {
+            $causer = "COALESCE(activity_log.causer_id, JSON_UNQUOTE(JSON_EXTRACT(activity_log.properties, '$.dashboard_actor_id')))";
             $activities = Activity::with(['subject'])
-                                ->leftjoin('users as u', 'u.id', '=', 'activity_log.causer_id')
+                                // Older dashboard edits kept the user only in their properties.
+                                ->leftjoin('users as u', 'u.id', '=', DB::raw($causer))
                                 ->where('activity_log.business_id', $business_id)
                                 ->select(
                                     'activity_log.*',
@@ -4410,7 +4413,7 @@ class ReportController extends Controller
             }
 
             if (! empty(request()->user_id)) {
-                $activities->where('causer_id', request()->user_id);
+                $activities->whereRaw("$causer = ?", [request()->user_id]);
             }
 
             $subject_type = request()->subject_type;
@@ -4420,7 +4423,7 @@ class ReportController extends Controller
                 } elseif ($subject_type == 'user') {
                     $activities->where('subject_type', \App\User::class);
                 } elseif (in_array($subject_type, ['sell', 'purchase',
-                    'sales_order', 'purchase_order', 'sell_return', 'purchase_return', 'sell_transfer', 'expense', 'purchase_order', ])) {
+                    'sales_order', 'purchase_order', 'sell_return', 'purchase_return', 'sell_transfer', 'stock_adjustment', 'opening_stock', 'expense', ])) {
                     $activities->where('subject_type', \App\Transaction::class);
                     $activities->whereHasMorph('subject', Transaction::class, function ($q) use ($subject_type) {
                         $q->where('type', $subject_type);
@@ -4459,12 +4462,12 @@ class ReportController extends Controller
                                 if (! empty($row->subject->invoice_no)) {
                                     $html .= __('sale.invoice_no').': '.$row->subject->invoice_no.'<br>';
                                 }
-                                if ($row->subject_type == \App\Transaction::class && ! empty($row->subject) && in_array($row->subject->type, ['sell', 'purchase'])) {
+                                if ($row->subject_type == \App\Transaction::class && ! empty($row->subject) && in_array($row->subject->type, ['sell', 'purchase', 'opening_stock', 'production_purchase', 'purchase_transfer'])) {
                                     $html .= view('sale_pos.partials.activity_row', ['activity' => $row, 'statuses' => $statuses, 'shipping_statuses' => $shipping_statuses])->render();
                                 } else {
                                     $update_note = $row->getExtraProperty('update_note');
                                     if (! empty($update_note) && ! is_array($update_note)) {
-                                        $html .= $update_note;
+                                        $html .= e($update_note).'<br>';
                                     }
                                 }
 

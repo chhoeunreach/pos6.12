@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\BusinessLocation;
 use App\Product;
 use App\PurchaseLine;
+use App\Services\DocumentActivityLog;
 use App\Transaction;
 use App\Utils\ProductUtil;
 use App\Utils\TransactionUtil;
@@ -174,6 +175,7 @@ class OpeningStockController extends Controller
                     $edit_purchase_lines = [];
                     $new_transaction_data = [];
                     $edit_transaction_data = [];
+                    $edit_notes = [];
                     //Check if valid location
                     if (array_key_exists($location_id, $locations)) {
                         foreach ($value as $vid => $purchase_lines_data) {
@@ -237,6 +239,15 @@ class OpeningStockController extends Controller
                                 if (! empty($purchase_line->transaction_id)) {
                                     $edit_purchase_lines[$purchase_line->transaction_id][] = $purchase_line;
 
+                                    foreach (['quantity' => 'Qty', 'purchase_price_inc_tax' => 'Price'] as $field => $label) {
+                                        $old_value = (float) $purchase_line->getOriginal($field);
+                                        if (abs($old_value - (float) $purchase_line->$field) > 0.00001) {
+                                            $edit_notes[$purchase_line->transaction_id][] = DocumentActivityLog::line($label, $vid, $lot_number).': '.DocumentActivityLog::number($old_value).' → '.DocumentActivityLog::number($purchase_line->$field);
+                                        }
+                                    }
+                                    if ((string) $purchase_line->getOriginal('lot_number') !== (string) $lot_number) {
+                                        $edit_notes[$purchase_line->transaction_id][] = DocumentActivityLog::line('Lot', $vid, null).': '.($purchase_line->getOriginal('lot_number') ?: '—').' → '.($lot_number ?: '—');
+                                    }
                                     $purchase_line->save();
 
                                     $edit_transaction_data[$purchase_line->transaction_id] = [
@@ -269,6 +280,7 @@ class OpeningStockController extends Controller
                                     ->where('location_id', $location_id)
                                     ->find($t_id);
 
+                                $transaction_before = $transaction->replicate();
                                 $transaction->total_before_tax = $purchase_total;
                                 $transaction->final_total = $purchase_total;
 
@@ -306,6 +318,13 @@ class OpeningStockController extends Controller
 
                                 //Adjust stock over selling if found
                                 $this->productUtil->adjustStockOverSelling($transaction);
+                                foreach ($delete_purchase_lines as $delete_purchase_line) {
+                                    $edit_notes[$transaction->id][] = DocumentActivityLog::line('Line removed', $delete_purchase_line->variation_id, $delete_purchase_line->lot_number).' · Qty '.DocumentActivityLog::number($delete_purchase_line->quantity);
+                                }
+                                // The form resubmits every row, so record only the ones that changed.
+                                if (! empty($edit_notes[$transaction->id])) {
+                                    $this->transactionUtil->activityLog($transaction, 'edited', $transaction_before, ['update_note' => implode('; ', $edit_notes[$transaction->id])]);
+                                }
                             }
                         }
 
@@ -330,6 +349,7 @@ class OpeningStockController extends Controller
                                 //Update mapping of purchase & Sell.
                                 $this->transactionUtil->adjustMappingPurchaseSellAfterEditingPurchase('received', $delete_transaction, $delete_purchase_lines);
 
+                                $this->transactionUtil->activityLog($delete_transaction, 'deleted', null, ['id' => $delete_transaction->id, 'update_note' => __('lang_v1.opening_stock').': '.$delete_transaction->final_total], false);
                                 $delete_transaction->delete();
                             }
                         }
@@ -360,6 +380,7 @@ class OpeningStockController extends Controller
 
                                 //Adjust stock over selling if found
                                 $this->productUtil->adjustStockOverSelling($transaction);
+                                $this->transactionUtil->activityLog($transaction, 'added', null, ['update_note' => DocumentActivityLog::line(__('lang_v1.opening_stock'), $new_purchase_line->variation_id, $new_purchase_line->lot_number).' · Qty '.DocumentActivityLog::number($new_purchase_line->quantity)]);
                             }
                         }
                     }
