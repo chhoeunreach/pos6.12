@@ -135,7 +135,7 @@
     .lcr-filter__head { display:flex; align-items:center; justify-content:space-between; padding:13px 20px; background:#f8fafc; border-bottom:1px solid #e2e8f0; cursor:pointer; user-select:none; }
     .lcr-filter.collapsed .lcr-filter__head { border-bottom:none; }
     .lcr-filter__title { display:inline-flex; align-items:center; gap:9px; font-size:13px; font-weight:700; color:#334155; }
-    .lcr-filter__title::before { content:"\f0b0"; font-family:FontAwesome; color:var(--lm-primary, #2563eb); font-size:14px; }
+    .lcr-filter__title::before { content:"\f0b0"; font-family: "Font Awesome 5 Free", FontAwesome; font-weight: 900; color:var(--lm-primary, #2563eb); font-size:14px; }
     .lcr-filter__tools { display:inline-flex; align-items:center; gap:12px; }
     .lcr-filter__reset { font-size:12px; font-weight:600; color:#64748b; text-decoration:none; padding:3px 8px; border-radius:6px; transition:all .15s ease; }
     .lcr-filter__reset:hover, .lcr-filter__reset:focus { color:#ef4444; background:#fef2f2; text-decoration:none; }

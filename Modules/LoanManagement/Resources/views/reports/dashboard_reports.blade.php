@@ -229,7 +229,7 @@
     }
     .lm-loan-list-filter-toggle-label::before {
         content: "\f0b0";
-        font-family: FontAwesome;
+        font-family: "Font Awesome 5 Free", FontAwesome; font-weight: 900;
         color: #2563eb;
         font-size: 13px;
     }

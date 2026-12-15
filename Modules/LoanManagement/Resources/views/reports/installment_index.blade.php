@@ -675,7 +675,7 @@
     }
     .lm-dt-search label::before {
         content: "\f002";
-        font-family: FontAwesome;
+        font-family: "Font Awesome 5 Free", FontAwesome; font-weight: 900;
         position: absolute;
         left: 11px;
         top: 50%;
