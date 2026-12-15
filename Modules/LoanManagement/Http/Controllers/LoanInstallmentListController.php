@@ -1148,6 +1148,18 @@ class LoanInstallmentListController extends Controller
                 }
             });
         }
+        $progressRange = self::PROGRESS_RANGES[(string) $request->input('progress', '')] ?? null;
+        if ($progressRange) {
+            // The same whole percent as the Progress column.
+            $progressExpr = 'CASE WHEN '.$totalExpr.' > 0 THEN ROUND('.$paidExpr.' * 100.0 / '.$totalExpr.') ELSE 0 END';
+            [$minPercent, $maxPercent] = $progressRange;
+            if ($minPercent !== null) {
+                $q->whereRaw($progressExpr.' >= ?', [$minPercent]);
+            }
+            if ($maxPercent !== null) {
+                $q->whereRaw($progressExpr.' <= ?', [$maxPercent]);
+            }
+        }
         if ($request->filled('customer') && ! empty($customerSearchColumns)) {
             $customerSearch = trim((string) $request->customer);
             $q->where(function ($query) use ($customerSearch, $customerSearchColumns) {
@@ -1423,6 +1435,16 @@ class LoanInstallmentListController extends Controller
             ->with('status_counts', $this->getLoanStatusCounts())
             ->make(true);
     }
+
+    /** Progress filter of the list: key => [lowest %, highest %], null = no limit. */
+    public const PROGRESS_RANGES = [
+        '0' => [null, 0],
+        '1-25' => [1, 25],
+        '26-50' => [26, 50],
+        '51-75' => [51, 75],
+        '76-99' => [76, 99],
+        '100' => [100, null],
+    ];
 
     protected function installmentListTotals(\Illuminate\Database\Query\Builder $query): array
     {

@@ -295,7 +295,7 @@
     }
     .lm-loan-list-filter-body {
         display: grid;
-        grid-template-columns: minmax(260px, 1.4fr) repeat(4, minmax(150px, 1fr)) minmax(110px, 0.8fr);
+        grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
         gap: 14px;
         padding: 18px 20px;
         align-items: flex-end;
@@ -1363,6 +1363,15 @@
                 {!! Form::select('collector_name', $collectors, null, ['class' => 'form-control select2', 'style' => 'width:100%', 'placeholder' => $text('All Collectors', 'អ្នកប្រមូលប្រាក់ទាំងអស់'), 'id' => 'collector_name']) !!}
             </div>
             <div class="lm-loan-list-field">
+                <label for="progress">{{ $text('Progress', 'វឌ្ឍនភាព') }}</label>
+                <select id="progress" class="form-control select2" style="width:100%">
+                    <option value="">{{ $text('All Progress', 'វឌ្ឍនភាពទាំងអស់') }}</option>
+                    @foreach(array_keys(\Modules\LoanManagement\Http\Controllers\LoanInstallmentListController::PROGRESS_RANGES) as $range)
+                        <option value="{{ $range }}">{{ str_replace('-', '% – ', (string) $range) }}%</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="lm-loan-list-field">
                 <label for="customer">{{ $text('Customer', 'អតិថិជន') }}</label>
                 <input id="customer" class="form-control" placeholder="{{ $text('Customer name', 'ឈ្មោះអតិថិជន') }}">
             </div>
@@ -1581,6 +1590,7 @@ $(document).ready(function(){
         if ($('#status').val()) count++;
         if ($('#location_name').val()) count++;
         if ($('#collector_name').val()) count++;
+        if ($('#progress').val()) count++;
         if ($.trim($('#customer').val() || '') !== '') count++;
         return count;
     }
@@ -1969,6 +1979,7 @@ $(document).ready(function(){
                 d.status = $('#status').val();
                 d.location_name = $('#location_name').val();
                 d.collector_name = $('#collector_name').val();
+                d.progress = $('#progress').val();
                 d.customer = $.trim($('#customer').val() || '');
             },
             dataSrc: function(json) {
@@ -2068,7 +2079,7 @@ $(document).ready(function(){
         }
     });
 
-    $(document).on('change', '#status,#location_name,#collector_name', function(){
+    $(document).on('change', '#status,#location_name,#collector_name,#progress', function(){
         updateActiveLoanFilterCount();
     });
 
@@ -2086,7 +2097,7 @@ $(document).ready(function(){
     $(document).on('click', '#loanFilterReset', function(){
         clearRange();
         $('#customer').val('');
-        $('#status,#location_name,#collector_name').val('').trigger('change.select2');
+        $('#status,#location_name,#collector_name,#progress').val('').trigger('change.select2');
         $('.lm-status-card').removeClass('active');
         $('.lm-status-card[data-status=""]').addClass('active');
         loanTable.search('');
