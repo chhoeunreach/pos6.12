@@ -137,6 +137,52 @@ class LoanWorkflowSafetyTest extends TestCase
         $this->assertSame(2, $bulk([1, 2], 'cancelled', 'Entered by mistake')['updated']);
     }
 
+    public function testLoanListSortsLoadsInPartsAndExportsEveryLoan(): void
+    {
+        $pdo = $this->db()->getPdo(); // MySQL functions that SQLite lacks
+        $pdo->sqliteCreateFunction('GREATEST', fn (...$values) => max($values));
+        $pdo->sqliteCreateFunction('CONCAT', fn (...$values) => implode('', $values));
+        foreach ([2 => 900, 3 => 20, 4 => 500, 5 => 500] as $id => $balance) {
+            $this->db()->table('loans')->insert(['id' => $id, 'loan_number' => 'WF-00'.$id, 'customer_id' => 1, 'status' => 'active',
+                'loan_date' => '2026-01-0'.$id, 'customer_name_snapshot' => 'Sok', 'customer_phone_snapshot' => '012345678',
+                'principal_amount' => 1000, 'total_amount' => 1000, 'balance_amount' => $balance]);
+        }
+        $query = fn (array $extra) => $this->request($extra + [
+            'draw' => 1, 'start' => 0, 'length' => 2,
+            'columns' => [['data' => 'loan_number', 'name' => 'loan_number'], ['data' => 'balance_amount', 'name' => 'balance_amount']],
+            'order' => [['column' => 1, 'dir' => 'desc']],
+        ]);
+        $list = function (array $extra) use ($query) {
+            $request = $query($extra);
+            $this->app->instance('request', $request);
+            $this->app->forgetInstance('datatables.request');
+
+            return $this->controller->data($request)->getData(true);
+        };
+
+        $first = $list([]);
+        $this->assertSame([2, 5], array_column($first['data'], 'id'), 'highest balance first, then the newest');
+        $this->assertSame(5, $first['recordsFiltered']);
+        $this->assertArrayHasKey('totals', $first);
+        $next = $list(['start' => 2, 'more' => 1]);
+        $this->assertSame([4, 1], array_column($next['data'], 'id'));
+        $this->assertArrayNotHasKey('totals', $next);
+
+        $request = $query(['order' => [['column' => 1, 'dir' => 'asc']]]);
+        $this->app->instance('request', $request);
+        $this->app->forgetInstance('datatables.request');
+        ob_start();
+        $this->controller->exportExcel($request)->sendContent();
+        $file = tempnam(sys_get_temp_dir(), 'loans');
+        file_put_contents($file, ob_get_clean());
+        $sheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($file)->getActiveSheet();
+        unlink($file);
+        $this->assertSame(7, $sheet->getHighestRow(), 'heading, all 5 loans and the total');
+        $this->assertSame('WF-003', $sheet->getCell('A2')->getValue());
+        $this->assertSame('012345678', $sheet->getCell('D2')->getValue());
+        $this->assertEquals(2030, $sheet->getCell('O7')->getValue());
+    }
+
     private function statusOf(Mixed $response): int
     {
         return method_exists($response, 'getStatusCode') ? $response->getStatusCode() : 200;

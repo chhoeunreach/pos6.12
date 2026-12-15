@@ -942,6 +942,134 @@ class LoanInstallmentListController extends Controller
             return DataTables::of(collect([]))->make(true);
         }
 
+        $table = $this->loanListTable($request);
+        if (! $request->boolean('more')) {
+            $table->withQuery('totals', fn ($query) => $this->installmentListTotals($query))
+                ->with('status_counts', $this->getLoanStatusCounts());
+        }
+
+        return $table->make(true);
+    }
+
+    /** Excel file with every loan that matches the list's filters, search and sort order. */
+    public function exportExcel(Request $request)
+    {
+        abort_if(! $this->loanTableExists('loans'), 404);
+
+        // About 9,400 loans need 200 MB. Only ever raise the limit.
+        if (preg_match('/^(\d+)M$/i', (string) ini_get('memory_limit'), $limit) && (int) $limit[1] < 512) {
+            @ini_set('memory_limit', '512M');
+        }
+        @set_time_limit(180);
+
+        $request->merge(['start' => 0, 'length' => -1]);
+        $loans = $this->loanListTable($request)->getFilteredQuery()->get();
+
+        $khmer = session('user.language', config('app.locale')) === 'km';
+        $text = fn (string $en, string $km) => $khmer ? $km : $en;
+        // [heading, type, value]: s = text (keeps the first 0 of phones and long IMEIs), d = date, n = number, m = money
+        $columns = [
+            [$text('Installment #', 'លេខកម្ចី'), 's', fn ($r) => $r->loan_number],
+            [$text('Date', 'កាលបរិច្ឆេទ'), 'd', fn ($r) => $r->loan_date],
+            [$text('Customer', 'អតិថិជន'), 's', fn ($r) => $r->customer_name_snapshot],
+            [$text('Phone', 'លេខទូរស័ព្ទ'), 's', fn ($r) => $r->customer_phone_snapshot],
+            [$text('Product', 'ទំនិញ/ផលិតផល'), 's', fn ($r) => $r->product_name_snapshot],
+            ['IMEI', 's', fn ($r) => $r->imei_snapshot],
+            [$text('Unit Price', 'តម្លៃឯកតា'), 'm', fn ($r) => $r->item_price],
+            [$text('Customer Deposit', 'ប្រាក់កក់អតិថិជន'), 'm', fn ($r) => $r->down_payment],
+            [$text('Terms', 'រយៈពេល'), 'n', fn ($r) => $r->installment_count],
+            [$text('Paid Terms', 'ចំនួនខែបានបង់'), 'n', fn ($r) => $r->paid_installments],
+            [$text('Next Due', 'ថ្ងៃត្រូវបង់បន្ទាប់'), 'd', fn ($r) => $r->next_due_date],
+            [$text('Principal', 'ប្រាក់ដើម'), 'm', fn ($r) => $r->principal_amount],
+            [$text('Total Amount', 'ចំនួនសរុប'), 'm', fn ($r) => $r->total_amount],
+            [$text('Paid', 'បានបង់'), 'm', fn ($r) => $r->paid_amount],
+            [$text('Balance', 'សមតុល្យ'), 'm', fn ($r) => $r->balance_amount],
+            [$text('Progress', 'វឌ្ឍនភាព').' %', 'n', fn ($r) => $this->repaymentPercent($r)],
+            [$text('Status', 'ស្ថានភាព'), 's', fn ($r) => LoanStatus::label($r->status)],
+            [$text('Location', 'សាខា'), 's', fn ($r) => $this->resolveLocationDisplay($r)],
+            [$text('Collector', 'អ្នកប្រមូល'), 's', fn ($r) => $this->resolveCollectorDisplay($r)],
+        ];
+
+        $book = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+        $sheet = $book->getActiveSheet()->setTitle('Installments');
+        $totals = [];
+        foreach ($columns as $i => [$heading]) {
+            $sheet->setCellValueExplicitByColumnAndRow($i + 1, 1, $heading, 's');
+        }
+        $rowNumber = 1;
+        foreach ($loans as $loan) {
+            $rowNumber++;
+            foreach ($columns as $i => [, $type, $value]) {
+                $cell = $value($loan);
+                if ($cell === null || $cell === '') {
+                    continue;
+                }
+                if ($type === 'd') {
+                    $cell = \PhpOffice\PhpSpreadsheet\Shared\Date::stringToExcel(substr((string) $cell, 0, 10));
+                    if ($cell === false) {
+                        continue;
+                    }
+                }
+                if ($type === 'm') {
+                    $totals[$i] = ($totals[$i] ?? 0) + (float) $cell;
+                }
+                $type === 's'
+                    ? $sheet->setCellValueExplicitByColumnAndRow($i + 1, $rowNumber, (string) $cell, 's')
+                    : $sheet->setCellValueExplicitByColumnAndRow($i + 1, $rowNumber, (float) $cell, 'n');
+            }
+        }
+        $totalRow = $rowNumber + 1;
+        $sheet->setCellValueExplicitByColumnAndRow(1, $totalRow, $text('Total', 'សរុប'), 's');
+        foreach ($totals as $i => $sum) {
+            $sheet->setCellValueExplicitByColumnAndRow($i + 1, $totalRow, round($sum, 2), 'n');
+        }
+
+        $lastColumn = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex(count($columns));
+        $widths = ['s' => 20, 'd' => 12, 'n' => 11, 'm' => 13];
+        foreach ($columns as $i => [, $type]) {
+            $letter = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($i + 1);
+            $sheet->getColumnDimension($letter)->setWidth($widths[$type]);
+            if ($type === 'd' || $type === 'm') {
+                $sheet->getStyle($letter.'2:'.$letter.$totalRow)->getNumberFormat()->setFormatCode($type === 'd' ? 'yyyy-mm-dd' : '#,##0.00');
+            }
+        }
+        foreach ([1, $totalRow] as $boldRow) {
+            $sheet->getStyle('A'.$boldRow.':'.$lastColumn.$boldRow)->getFont()->setBold(true);
+        }
+        $sheet->freezePane('B2');
+        $sheet->setAutoFilter('A1:'.$lastColumn.max(1, $rowNumber));
+
+        return response()->streamDownload(function () use ($book) {
+            (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($book))->save('php://output');
+        }, 'installments-'.now()->format('Y-m-d-His').'.xlsx', [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ]);
+    }
+
+    /** Whole percent of the loan that is paid, at most 100. */
+    protected function repaymentPercent($row): int
+    {
+        $total = (float) ($row->total_amount > 0 ? $row->total_amount : $row->principal_amount);
+
+        return $total > 0 ? min(100, (int) round(((float) ($row->paid_amount ?? 0) / $total) * 100)) : 0;
+    }
+
+    protected function resolveCollectorDisplay($row): string
+    {
+        $snapshot = trim((string) ($row->collector_name_snapshot ?? ''));
+        if ($snapshot !== '' && ! preg_match('/^Collector #\d+$/', $snapshot)) {
+            return $snapshot;
+        }
+
+        $id = $row->collector_id ?? $row->assigned_to ?? null;
+        $names = $this->coreUserNames([$id]);
+
+        return (string) ($names[$id] ?? ($id ? 'Collector #'.$id : '-'));
+    }
+
+    /** The list's query with its filters, search, sort order and cell contents. */
+    protected function loanListTable(Request $request)
+    {
         $canJoinCustomers = $this->hasCol('customer_id')
             && $this->loanTableExists('loan_customers')
             && $this->loanTableHasCol('loan_customers', 'id');
@@ -1172,19 +1300,44 @@ class LoanInstallmentListController extends Controller
             });
         }
 
-        if ($this->hasCol('loan_date')) {
-            $q->orderByDesc('l.loan_date');
-        } elseif ($this->hasCol('created_at')) {
-            $q->orderByDesc('l.created_at');
+        // Permissions and links are the same for every row: work them out once, the list can show all loans.
+        $canApprove = auth()->check() && auth()->user()->can('loan_management.approve');
+        $linkTemplates = [];
+        $link = function (string $name, $id) use (&$linkTemplates) {
+            $linkTemplates[$name] ??= route($name, '__ID__', false);
+
+            return str_replace('__ID__', (string) (int) $id, $linkTemplates[$name]);
+        };
+
+        $table = DataTables::of($q);
+        if ($request->boolean('more')) {
+            // The next rows of a list that is already open: the page has the totals and counts.
+            $table->setTotalRecords(1)->setFilteredRecords(1);
+        } else {
+            $table->setTotalRecords($this->hasCol('deleted_at')
+                ? DB::connection('mysql_loan')->table('loans')->whereNull('deleted_at')->count()
+                : DB::connection('mysql_loan')->table('loans')->count());
         }
-        $q->orderByDesc('l.id');
 
-        $totalLoansCount = $this->hasCol('deleted_at')
-            ? DB::connection('mysql_loan')->table('loans')->whereNull('deleted_at')->count()
-            : DB::connection('mysql_loan')->table('loans')->count();
-
-        return DataTables::of($q)
-            ->setTotalRecords($totalLoansCount)
+        return $table
+            ->order(function ($query) use ($request, $nextDueExpr) {
+                // The chosen column must come first. These are all names in the select above.
+                $sortable = ['loan_number', 'loan_date', 'customer_name_snapshot', 'product_name_snapshot', 'item_price',
+                    'down_payment', 'next_due_date', 'principal_amount', 'total_amount', 'paid_amount', 'balance_amount',
+                    'status', 'location_name_snapshot', 'collector_name_snapshot'];
+                foreach ((array) $request->input('order', []) as $order) {
+                    $column = data_get($request->input('columns'), data_get($order, 'column').'.data');
+                    if (! in_array($column, $sortable, true)) {
+                        continue;
+                    }
+                    if ($column === 'next_due_date') {
+                        $query->orderByRaw($nextDueExpr.' IS NULL'); // loans with nothing left to pay go last
+                    }
+                    $query->orderBy($column, data_get($order, 'dir') === 'asc' ? 'asc' : 'desc');
+                }
+                // Newest first, and one fixed order for equal values so pages never repeat or skip a loan.
+                $query->orderByDesc('loan_date')->orderByDesc('l.id');
+            })
             ->filter(function ($query) use ($request, $customerSearchColumns) {
                 $search = trim((string) data_get($request->all(), 'search.value', ''));
                 if ($search === '') {
@@ -1245,10 +1398,10 @@ class LoanInstallmentListController extends Controller
 
                 return '<span class="lm-loan-invoice"><i class="fa fa-file-text-o"></i> '.e($invoice).'</span>';
             })
-            ->editColumn('customer_name_snapshot', function ($r) {
+            ->editColumn('customer_name_snapshot', function ($r) use ($link) {
                 $name = trim((string) ($r->customer_name_snapshot ?? ''));
                 $phone = trim((string) ($r->customer_phone_snapshot ?? ''));
-                $customerUrl = ! empty($r->customer_id) ? route('loan-management.customers.show', $r->customer_id, false) : '';
+                $customerUrl = ! empty($r->customer_id) ? $link('loan-management.customers.show', $r->customer_id) : '';
                 $displayName = $name !== '' ? $name : 'Customer #'.($r->customer_id ?: $r->id);
                 $photoFileId = (int) ($r->customer_photo_file_id ?? 0);
                 $photoUrl = $photoFileId > 0
@@ -1258,16 +1411,16 @@ class LoanInstallmentListController extends Controller
 
                 $html = '<div class="lm-loan-customer-cell">';
                 if (! empty($photoUrl)) {
-                    $html .= '<img src="'.e($photoUrl).'" class="lm-loan-customer-avatar" alt="'.e($displayName).'" onerror="this.onerror=null; this.style.display=\'none\'; var fb=this.nextElementSibling; if(fb){fb.style.display=\'inline-flex\';}">';
+                    $html .= '<img loading="lazy" src="'.e($photoUrl).'" class="lm-loan-customer-avatar" alt="'.e($displayName).'" onerror="this.onerror=null; this.style.display=\'none\'; var fb=this.nextElementSibling; if(fb){fb.style.display=\'inline-flex\';}">';
                     $html .= '<span class="lm-loan-customer-avatar-fallback" style="display:none;">'.e(mb_strtoupper($initial, 'UTF-8')).'</span>';
                 } else {
                     $html .= '<span class="lm-loan-customer-avatar-fallback">'.e(mb_strtoupper($initial, 'UTF-8')).'</span>';
                 }
                 $html .= '<div class="lm-loan-customer-info">';
                 if ($customerUrl !== '') {
-                    $html .= '<a href="'.e($customerUrl).'" class="lm-loan-customer-name"><i class="fa fa-user-circle"></i> '.e($displayName).'</a>';
+                    $html .= '<a href="'.e($customerUrl).'" class="lm-loan-customer-name" title="'.e($displayName).'"><i class="fa fa-user-circle"></i> '.e($displayName).'</a>';
                 } else {
-                    $html .= '<span class="lm-loan-customer-name"><i class="fa fa-user-circle"></i> '.e($displayName).'</span>';
+                    $html .= '<span class="lm-loan-customer-name" title="'.e($displayName).'"><i class="fa fa-user-circle"></i> '.e($displayName).'</span>';
                 }
                 if ($phone !== '') {
                     $html .= '<a href="tel:'.e($phone).'" class="lm-loan-customer-phone"><i class="fa fa-phone"></i> '.e($phone).'</a>';
@@ -1287,7 +1440,7 @@ class LoanInstallmentListController extends Controller
                 $html .= '<div class="lm-loan-product-cell" title="'.e($product).'"><i class="fa fa-cube"></i> '.e($product).'</div>';
                 $imei = trim((string) ($r->imei_snapshot ?? ''));
                 if ($imei !== '') {
-                    $html .= '<small class="lm-loan-product-imei"><i class="fa fa-barcode"></i> '.e($imei).'</small>';
+                    $html .= '<small class="lm-loan-product-imei" title="'.e($imei).'"><i class="fa fa-barcode"></i> '.e($imei).'</small>';
                 }
                 $html .= '</div>';
                 return $html;
@@ -1333,11 +1486,9 @@ class LoanInstallmentListController extends Controller
                 }
             })
             ->addColumn('repayment_progress', function ($r) {
-                $total = (float) ($r->total_amount > 0 ? $r->total_amount : $r->principal_amount);
-                $paid = (float) ($r->paid_amount ?? 0);
-                $pct = $total > 0 ? min(100, (int) round(($paid / $total) * 100)) : 0;
+                $pct = $this->repaymentPercent($r);
                 $barColor = $pct >= 100 ? '#10b981' : ($pct >= 50 ? 'var(--lm-primary)' : '#f59e0b');
-                return '<div style="min-width:85px;" title="'.$pct.'% paid">
+                return '<div style="min-width:56px;" title="'.$pct.'% paid">
                     <div style="font-size:11px; font-weight:700; margin-bottom:3px; color:#475569; text-align:right;">'.$pct.'%</div>
                     <div style="background:#e2e8f0; border-radius:4px; height:6px; overflow:hidden;">
                         <div style="width:'.$pct.'%; background:'.$barColor.'; height:100%; border-radius:4px;"></div>
@@ -1347,24 +1498,10 @@ class LoanInstallmentListController extends Controller
             ->editColumn('location_name_snapshot', function ($r) {
                 return e($this->resolveLocationDisplay($r));
             })
-            ->editColumn('collector_name_snapshot', function ($r) {
-                $snapshot = trim((string) ($r->collector_name_snapshot ?? ''));
-                if ($snapshot !== '' && ! preg_match('/^Collector #\d+$/', $snapshot)) {
-                    return e($snapshot);
-                }
-
-                $id = $r->collector_id ?? $r->assigned_to ?? null;
-                $names = $this->coreUserNames([$id]);
-
-                return e($names[$id] ?? ($id ? 'Collector #'.$id : '-'));
-            })
-            ->editColumn('status', function ($r) {
+            ->editColumn('collector_name_snapshot', fn ($r) => e($this->resolveCollectorDisplay($r)))
+            ->editColumn('status', function ($r) use ($canApprove, $link) {
                 $status = $r->status ?? null;
                 $badge = '<span class="label label-'.LoanStatus::color($status).'">'.e(LoanStatus::label($status, false)).'</span>';
-
-                $user = auth()->user();
-                $canApprove = $user instanceof \Illuminate\Contracts\Auth\Authenticatable
-                    && \Illuminate\Support\Facades\Gate::forUser($user)->allows('loan_management.approve');
 
                 if (! $canApprove) {
                     return $badge;
@@ -1381,59 +1518,25 @@ class LoanInstallmentListController extends Controller
                     $html .= '<option value="'.e($value).'"'.($value === $selected ? ' selected' : '').'>'.e($label).'</option>';
                 }
 
-                return '<select class="form-control input-sm js-loan-status-select loan-status-select status-'.LoanStatus::color($status).'" data-original-status="'.e($selected).'" data-url="'.route('loan-management.loans.status', $r->id, false).'" style="min-width:120px;">'.$html.'</select>';
+                return '<select class="form-control input-sm js-loan-status-select loan-status-select status-'.LoanStatus::color($status).'" data-original-status="'.e($selected).'" data-url="'.$link('loan-management.loans.status', $r->id).'" style="min-width:120px;">'.$html.'</select>';
             })
-            ->orderColumn('next_due_date', function ($query, $order) use ($nextDueExpr) {
-                $direction = strtolower((string) $order) === 'asc' ? 'asc' : 'desc';
-                $query->orderByRaw($nextDueExpr.' '.$direction);
-            })
-            ->addColumn('action', function ($r) {
-                $user = auth()->user();
-                $canEdit = $user instanceof \Illuminate\Contracts\Auth\Authenticatable
-                    && \Illuminate\Support\Facades\Gate::forUser($user)->allows('loan_management.edit');
-                $canDelete = $user instanceof \Illuminate\Contracts\Auth\Authenticatable
-                    && \Illuminate\Support\Facades\Gate::forUser($user)->allows('loan_management.delete');
-
+            ->addColumn('action', function ($r) use ($canApprove) {
                 // Only loans whose status the menu may change can be ticked for a bulk change.
-                $canApprove = $user instanceof \Illuminate\Contracts\Auth\Authenticatable
-                    && \Illuminate\Support\Facades\Gate::forUser($user)->allows('loan_management.approve');
                 $actions = $canApprove && count(LoanStatus::manualOptions($r->status ?? null)) > 1
                     ? '<input type="checkbox" class="js-loan-bulk-check" value="'.(int) $r->id.'" aria-label="Select '.e($r->loan_number ?? $r->id).'"> '
                     : '';
                 $actions .= '<div class="btn-group btn-group-xs lm-loan-action-menu">';
-                $actions .= '<button type="button" class="btn btn-xs btn-primary btn-flat js-loan-action-toggle" aria-expanded="false" title="Actions"><i class="fa fa-ellipsis-v"></i> <span class="hidden-xs">Action</span> <span class="caret"></span></button>';
-                $actions .= '<ul class="dropdown-menu lm-loan-action-dropdown" role="menu" style="display:none;">';
-                $actions .= '<li><a href="'.route('loan-management.loans.view', $r->id, false).'" class="js-loan-frame-modal" data-title="Installment Detail"><i class="fa fa-eye"></i> View</a></li>';
-                $actions .= '<li><a href="#" data-href="'.route('loan-management.loans.payment.create', $r->id, false).'" data-container=".view_modal" class="btn-modal"><i class="fa fa-money"></i> Collect Payment</a></li>';
-                $actions .= '<li><a href="#" data-href="'.route('loan-management.loans.print-modal', $r->id, false).'" data-container=".view_modal" class="btn-modal"><i class="fa fa-print"></i> Print</a></li>';
-                $actions .= '<li><a href="'.route('loan-management.loans.contract', $r->id, false).'" target="_blank" rel="noopener"><i class="fa fa-file-text-o"></i> Contract</a></li>';
-                if (in_array(strtolower((string) $r->status), ['active', 'overdue', 'defaulted', 'disbursed'], true)) {
-                    if (\Modules\LoanManagement\Helpers\LoanMenuHelper::loanUserCan('loan_management.approve|loan_management.loans.approve')) {
-                        $actions .= '<li><a href="#" data-href="'.route('loan-management.loans.settlement.modal', $r->id, false).'" data-container=".view_modal" class="btn-modal"><i class="fa fa-handshake-o"></i> Early Payoff</a></li>';
-                        $actions .= '<li><a href="#" data-href="'.route('loan-management.loans.reschedule.modal', $r->id, false).'" data-container=".view_modal" class="btn-modal"><i class="fa fa-refresh"></i> Restructure</a></li>';
-                    }
-                    if (\Modules\LoanManagement\Helpers\LoanMenuHelper::loanUserCan('loan_management.collection.view|loan_management.view')) {
-                        $actions .= '<li><a href="#" data-href="'.route('loan-management.loans.ptp.modal', $r->id, false).'" data-container=".view_modal" class="btn-modal"><i class="fa fa-calendar-check-o"></i> Promise to Pay</a></li>';
-                    }
-                }
-                $actions .= '<li><a href="#" data-url="'.route('loan-management.loans.payment.copy-info', $r->id, false).'" class="js-copy-loan-payment-info"><i class="fa fa-copy"></i> Copy</a></li>';
-                if (! empty($r->customer_id) && $canEdit) {
-                    $actions .= '<li><a href="#" data-url="'.route('loan-management.customers.blacklist', $r->customer_id, false).'" data-customer="'.e($r->customer_name_snapshot ?? 'Customer').'" class="js-loan-blacklist-customer text-red"><i class="fa fa-user-times"></i> Add to Blacklist</a></li>';
-                }
-                if ($canEdit) {
-                    $actions .= '<li><a href="'.route('loan-management.loans.edit', $r->id, false).'" class="js-loan-frame-modal" data-title="Edit Installment"><i class="fa fa-pencil"></i> Edit</a></li>';
-                }
-                if ($canDelete && in_array(strtolower((string) $r->status), ['draft', 'pending'])) {
-                    $actions .= '<li><a href="#" class="btn-delete-loan text-red" data-url="'.route('loan-management.loans.destroy', $r->id, false).'"><i class="fa fa-trash"></i> Delete</a></li>';
-                }
-                $actions .= '</ul></div>';
+                // The menu itself is built in the page, from #loanActionMenuTemplate, when the button is clicked.
+                $status = strtolower((string) $r->status);
+                $actions .= '<button type="button" class="btn btn-xs btn-primary btn-flat js-loan-action-toggle" aria-expanded="false" title="Actions"'
+                    .' data-id="'.(int) $r->id.'" data-customer-id="'.(int) $r->customer_id.'" data-customer="'.e($r->customer_name_snapshot ?? 'Customer').'"'
+                    .(in_array($status, ['active', 'overdue', 'defaulted', 'disbursed'], true) ? ' data-running="1"' : '')
+                    .(in_array($status, ['draft', 'pending'], true) ? ' data-deletable="1"' : '')
+                    .'><i class="fa fa-ellipsis-v"></i></button></div>';
 
                 return $actions;
             })
-            ->rawColumns(['status', 'item_price', 'down_payment', 'principal_amount', 'total_amount', 'paid_amount', 'balance_amount', 'source_invoice_no', 'customer_name_snapshot', 'product_name_snapshot', 'installment_terms', 'next_due_date', 'repayment_progress', 'action'])
-            ->withQuery('totals', fn ($query) => $this->installmentListTotals($query))
-            ->with('status_counts', $this->getLoanStatusCounts())
-            ->make(true);
+            ->rawColumns(['status', 'item_price', 'down_payment', 'principal_amount', 'total_amount', 'paid_amount', 'balance_amount', 'source_invoice_no', 'customer_name_snapshot', 'product_name_snapshot', 'installment_terms', 'next_due_date', 'repayment_progress', 'action']);
     }
 
     /** Progress filter of the list: key => [lowest %, highest %], null = no limit. */

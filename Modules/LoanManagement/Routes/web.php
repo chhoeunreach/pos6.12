@@ -121,6 +121,7 @@ Route::middleware(['web', 'auth', 'SetSessionData', 'language', 'timezone', 'Adm
             Route::get('/loans', [LoanInstallmentListController::class, 'index'])->name('loan-management.loans');
             Route::get('/loans/list', [LoanInstallmentListController::class, 'index'])->name('loan-management.loans.index');
             Route::get('/loans/list-data', [LoanInstallmentListController::class, 'data'])->name('loan-management.loans.list-data');
+            Route::get('/loans/export-excel', [LoanInstallmentListController::class, 'exportExcel'])->name('loan-management.loans.export-excel');
             Route::get('/loans/{loan}/view', [LoanInstallmentListController::class, 'show'])->name('loan-management.loans.view');
             Route::get('/loans/{loan}/sections/show', [LoanInstallmentListController::class, 'showSections'])->name('loan-management.loans.sections.show');
             Route::get('/loans/{loan}/print-modal', [LoanInstallmentListController::class, 'printModal'])->name('loan-management.loans.print-modal');

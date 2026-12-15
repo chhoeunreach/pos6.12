@@ -408,8 +408,20 @@
         return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     }
 
+    // Long tables repeat the same few texts thousands of times: look each one up only once.
+    var lookedUp = new Map();
+
     function translateText(value) {
         var key = normalized(value);
+        if (!/[A-Za-z]/.test(key)) return null; // every dictionary entry is English
+        if (!lookedUp.has(key)) {
+            if (lookedUp.size > 20000) lookedUp.clear();
+            lookedUp.set(key, lookUp(key));
+        }
+        return lookedUp.get(key);
+    }
+
+    function lookUp(key) {
         if (dictionary[key]) return dictionary[key];
 
         var sentence = key;

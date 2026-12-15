@@ -255,9 +255,8 @@
         font-weight: 700;
         color: #334155;
     }
-    .lm-loan-list-filter-toggle-label::before {
-        content: "\f0b0";
-        font-family: "Font Awesome 5 Free", FontAwesome; font-weight: 900;
+    .lm-loan-list-filter-toggle { cursor: pointer; }
+    .lm-loan-list-filter-toggle-label .fa-filter {
         color: var(--lm-primary);
         font-size: 14px;
     }
@@ -547,7 +546,7 @@
         text-transform: none !important;
         letter-spacing: 0 !important;
         line-height: 1.2 !important;
-        padding: 12px 14px !important;
+        padding: 8px 16px 8px 6px !important; /* right side leaves room for the sort arrows */
         border: none !important;
         border-top: 1px solid #e2e8f0 !important;
         border-bottom: 2px solid #cbd5e1 !important;
@@ -566,7 +565,7 @@
         border-top-right-radius: 10px;
     }
     .lm-loan-list-table-card #loan_list_table tbody td {
-        padding: 12px 14px !important;
+        padding: 6px !important;
         vertical-align: middle !important;
         border-top: 1px solid #f1f5f9 !important;
         border-bottom: none !important;
@@ -647,9 +646,6 @@
         position: sticky;
         left: 0;
         z-index: 3;
-        width: 62px !important;
-        min-width: 62px !important;
-        max-width: 62px !important;
         text-align: center !important;
         background: #ffffff !important;
         box-shadow: 1px 0 0 #e2e8f0;
@@ -841,44 +837,28 @@
     .lm-loan-product-price {
         color: #0284c7;
     }
-    .lm-loan-list-table-card #loan_list_table th:nth-child(1),
-    .lm-loan-list-table-card #loan_list_table td:nth-child(1) { width: {{ $canBulkStatus ? 84 : 62 }}px !important; }
     .js-loan-bulk-check, .js-loan-bulk-all { width: 16px; height: 16px; margin: 0 4px 0 0 !important; vertical-align: middle; cursor: pointer; }
     .lm-bulk-bar { display: none; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 16px 12px; padding: 10px 12px; border: 1px solid #bfdbfe; border-radius: 10px; background: #eff6ff; }
     .lm-bulk-bar.is-visible { display: flex; }
     .lm-bulk-bar select, .lm-bulk-bar input { width: auto; min-width: 190px; }
     .lm-bulk-result { display: none; margin: 0 16px 12px; padding: 10px 12px; border: 1px solid #fcd34d; border-radius: 10px; background: #fffbeb; }
     .lm-bulk-result ul { max-height: 180px; margin: 6px 0 0; padding-left: 18px; overflow: auto; }
-    .lm-loan-list-table-card #loan_list_table th:nth-child(2),
-    .lm-loan-list-table-card #loan_list_table td:nth-child(2) { width: 124px !important; }
-    .lm-loan-list-table-card #loan_list_table th:nth-child(3),
-    .lm-loan-list-table-card #loan_list_table td:nth-child(3) { width: 94px !important; }
-    .lm-loan-list-table-card #loan_list_table th:nth-child(4),
-    .lm-loan-list-table-card #loan_list_table td:nth-child(4) { width: 160px !important; }
-    .lm-loan-list-table-card #loan_list_table th:nth-child(5),
-    .lm-loan-list-table-card #loan_list_table td:nth-child(5) { width: 205px !important; }
-    .lm-loan-list-table-card #loan_list_table th:nth-child(7),
-    .lm-loan-list-table-card #loan_list_table td:nth-child(7),
-    .lm-loan-list-table-card #loan_list_table th:nth-child(10),
-    .lm-loan-list-table-card #loan_list_table td:nth-child(10),
-    .lm-loan-list-table-card #loan_list_table th:nth-child(11),
-    .lm-loan-list-table-card #loan_list_table td:nth-child(11),
-    .lm-loan-list-table-card #loan_list_table th:nth-child(12),
-    .lm-loan-list-table-card #loan_list_table td:nth-child(12),
-    .lm-loan-list-table-card #loan_list_table th:nth-child(13),
-    .lm-loan-list-table-card #loan_list_table td:nth-child(13) { width: 88px !important; }
-    .lm-loan-list-table-card #loan_list_table th:nth-child(8),
-    .lm-loan-list-table-card #loan_list_table td:nth-child(8) { width: 76px !important; }
-    .lm-loan-list-table-card #loan_list_table th:nth-child(9),
-    .lm-loan-list-table-card #loan_list_table td:nth-child(9) { width: 92px !important; }
-    .lm-loan-list-table-card #loan_list_table th:nth-child(14),
-    .lm-loan-list-table-card #loan_list_table td:nth-child(14) { width: 86px !important; }
-    .lm-loan-list-table-card #loan_list_table th:nth-child(15),
-    .lm-loan-list-table-card #loan_list_table td:nth-child(15) { width: 112px !important; }
-    .lm-loan-list-table-card #loan_list_table th:nth-child(16),
-    .lm-loan-list-table-card #loan_list_table td:nth-child(16),
-    .lm-loan-list-table-card #loan_list_table th:nth-child(17),
-    .lm-loan-list-table-card #loan_list_table td:nth-child(17) { width: 118px !important; }
+    /* "All": rows load while scrolling inside the table, so the heading and totals stay in view. */
+    .lm-loan-list-table-card .lm-scroll-all .dataTables_scrollBody { max-height: max(320px, calc(100vh - 230px)); overflow-y: scroll !important; overscroll-behavior-y: contain; }
+    .lm-loan-list-table-card .lm-scroll-all .dataTables_paginate { display: none; }
+    /* Each column is only as wide as its longest text. No !important: DataTables sets the header widths inline. */
+    .lm-loan-list-table-card table.dataTable :is(th, td) { width: 1px; }
+    /* The hidden copy of the header/footer inside the scroll area must not take any height. */
+    .lm-loan-list-table-card .dataTables_scrollBody table.dataTable :is(thead, tfoot) th { padding-top: 0 !important; padding-bottom: 0 !important; border-top: 0 !important; border-bottom: 0 !important; line-height: 0 !important; }
+    /* Long names are cut with "…"; the full text shows on hover. */
+    #loan_list_table :is(.lm-loan-customer-name, .lm-loan-product-cell, .lm-loan-product-imei) {
+        display: block;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    #loan_list_table .lm-loan-customer-name { max-width: 110px; }
+    #loan_list_table :is(.lm-loan-product-cell, .lm-loan-product-imei) { max-width: 140px; }
+    #loan_list_table :is(.lm-loan-customer-name, .lm-loan-product-cell, .lm-loan-product-imei) > i { margin-right: 3px; }
     .lm-loan-product-imei,
     .lm-loan-product-price {
         font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -971,7 +951,7 @@
     }
 
     #loan_list_table th:nth-child(6),
-    #loan_list_table td:nth-child(6) { min-width: 88px; text-align: right !important; }
+    #loan_list_table td:nth-child(6) { text-align: right !important; }
     .lm-loan-list-table-card tfoot th { background: #f1f5f9; font-weight: 800; white-space: nowrap; padding: 12px 8px; border-top: 2px solid #cbd5e1; }
     .lm-loan-list-table-card tfoot [data-total] { text-align: right; }
 
@@ -986,13 +966,13 @@
     .lm-loan-list-table-card .dataTables_scrollBody::-webkit-scrollbar-track { background: #f1f5f9; }
     .lm-loan-list-table-card .dataTables_scrollBody::-webkit-scrollbar-thumb { background: #94a3b8; border: 2px solid #f1f5f9; border-radius: 8px; }
     .lm-loan-list-table-card .lm-amount-cell,
-    .lm-loan-list-table-card tfoot [data-total] { min-width: 110px; text-align: right !important; font-variant-numeric: tabular-nums; letter-spacing: -.15px; }
+    .lm-loan-list-table-card tfoot [data-total] { text-align: right !important; font-variant-numeric: tabular-nums; letter-spacing: -.15px; }
     .lm-loan-list-table-card .lm-paid-cell,
     .lm-loan-list-table-card tfoot [data-total="paid_amount"] { color: #047857; }
     .lm-loan-list-table-card .lm-balance-cell,
     .lm-loan-list-table-card tfoot [data-total="balance_amount"] { color: #b45309; }
     .lm-loan-list-table-card .dataTables_scrollFoot { border-top: 2px solid #cbd5e1; }
-    .lm-loan-list-table-card tfoot th { padding: 14px !important; font-size: 12px; background: #f8fafc; }
+    .lm-loan-list-table-card tfoot th { padding: 8px 6px !important; font-size: 12px; background: #f8fafc; }
     .lm-loan-list-table-card :is(button, a, select):focus-visible { outline: 2px solid var(--lm-primary); outline-offset: 3px; }
     @media (max-width: 767px) {
         .lm-register-heading { padding: 16px 12px; }
@@ -1324,6 +1304,7 @@
         <div class="lm-loan-list-filter collapsed" id="loanFilterPanel">
             <div class="lm-loan-list-filter-toggle">
                 <span class="lm-loan-list-filter-toggle-label">
+                    <i class="fa fa-filter" aria-hidden="true"></i>
                     {{ $text('Filters', 'តម្រង') }}
                     <span class="lm-active-filter-count" id="loanActiveFilterCount" aria-label="{{ $text('Active filters', 'តម្រងកំពុងប្រើ') }}"></span>
                 </span>
@@ -1465,6 +1446,37 @@
     </div>
 </section>
 
+{{-- One menu for every row: the script copies it when a row's action button is clicked. data-need = only for such loans. --}}
+@php
+    $menuUser = auth()->user();
+    $menuLink = fn ($name) => route('loan-management.'.$name, '__ID__', false);
+    $canSettleLoans = \Modules\LoanManagement\Helpers\LoanMenuHelper::loanUserCan('loan_management.approve|loan_management.loans.approve');
+    $canPromiseLoans = \Modules\LoanManagement\Helpers\LoanMenuHelper::loanUserCan('loan_management.collection.view|loan_management.view');
+@endphp
+<template id="loanActionMenuTemplate">
+    <ul class="dropdown-menu lm-loan-action-dropdown" role="menu" style="display:none;">
+        <li><a href="{{ $menuLink('loans.view') }}" class="js-loan-frame-modal" data-title="Installment Detail"><i class="fa fa-eye"></i> View</a></li>
+        <li><a href="#" data-href="{{ $menuLink('loans.payment.create') }}" data-container=".view_modal" class="btn-modal"><i class="fa fa-money"></i> Collect Payment</a></li>
+        <li><a href="#" data-href="{{ $menuLink('loans.print-modal') }}" data-container=".view_modal" class="btn-modal"><i class="fa fa-print"></i> Print</a></li>
+        <li><a href="{{ $menuLink('loans.contract') }}" target="_blank" rel="noopener"><i class="fa fa-file-text-o"></i> Contract</a></li>
+        @if($canSettleLoans)
+        <li data-need="running"><a href="#" data-href="{{ $menuLink('loans.settlement.modal') }}" data-container=".view_modal" class="btn-modal"><i class="fa fa-handshake-o"></i> Early Payoff</a></li>
+        <li data-need="running"><a href="#" data-href="{{ $menuLink('loans.reschedule.modal') }}" data-container=".view_modal" class="btn-modal"><i class="fa fa-refresh"></i> Restructure</a></li>
+        @endif
+        @if($canPromiseLoans)
+        <li data-need="running"><a href="#" data-href="{{ $menuLink('loans.ptp.modal') }}" data-container=".view_modal" class="btn-modal"><i class="fa fa-calendar-check-o"></i> Promise to Pay</a></li>
+        @endif
+        <li><a href="#" data-url="{{ $menuLink('loans.payment.copy-info') }}" class="js-copy-loan-payment-info"><i class="fa fa-copy"></i> Copy</a></li>
+        @if($menuUser && $menuUser->can('loan_management.edit'))
+        <li data-need="customer-id"><a href="#" data-url="{{ route('loan-management.customers.blacklist', '__CUSTOMER__', false) }}" data-customer="" class="js-loan-blacklist-customer text-red"><i class="fa fa-user-times"></i> Add to Blacklist</a></li>
+        <li><a href="{{ $menuLink('loans.edit') }}" class="js-loan-frame-modal" data-title="Edit Installment"><i class="fa fa-pencil"></i> Edit</a></li>
+        @endif
+        @if($menuUser && $menuUser->can('loan_management.delete'))
+        <li data-need="deletable"><a href="#" class="btn-delete-loan text-red" data-url="{{ $menuLink('loans.destroy') }}"><i class="fa fa-trash"></i> Delete</a></li>
+        @endif
+    </ul>
+</template>
+
 <div class="modal fade" id="loanAddBlacklistModal" tabindex="-1" role="dialog" aria-labelledby="loanAddBlacklistModalLabel">
     <div class="modal-dialog" role="document">
         <div class="modal-content" style="border-radius: 8px; overflow: hidden;">
@@ -1533,6 +1545,9 @@ $(document).ready(function(){
         paginatePrevious: @json($text('Previous', 'មុន')),
         statusUpdated: @json($text('Status updated', 'បានធ្វើបច្ចុប្បន្នភាពស្ថានភាព')),
         bulkChooseStatus: @json($text('Choose the new status first.', 'សូមជ្រើសស្ថានភាពថ្មីជាមុនសិន។')),
+        scrollForMore: @json($text('scroll down for more', 'អូសចុះក្រោមដើម្បីមើលបន្ថែម')),
+        moreFailed: @json($text('Could not load more. Try again', 'ផ្ទុកបន្ថែមមិនបាន។ ចុចសាកម្ដងទៀត')),
+        bulkTooMany: @json($text('Please select 500 loans or fewer at a time.', 'សូមជ្រើសរើសកម្ចីមិនលើសពី 500 ក្នុងម្ដង។')),
         bulkNeedReason: @json($text('Please give a reason.', 'សូមបញ្ចូលមូលហេតុ។')),
         bulkConfirm: @json($text('Change %n loans to "%s"?', 'ប្ដូរ %n កម្ចី ទៅ "%s" មែនទេ?')),
         bulkDone: @json($text('Changed: %u · Already this status: %k · Not changed: %f', 'បានប្ដូរ៖ %u · មានស្ថានភាពនេះស្រាប់៖ %k · មិនបានប្ដូរ៖ %f')),
@@ -1703,6 +1718,12 @@ $(document).ready(function(){
     function renderMobileLoanList(rows) {
         var $list = $('#loan_mobile_list');
         if (!$list.length) return;
+        // The cards only show on phones: do not build them behind the table.
+        if (!$list.is(':visible')) {
+            $list.empty().data('stale', true);
+            return;
+        }
+        $list.data('stale', false);
         if (!rows || !rows.length) {
             $list.html('<div class="lm-mobile-loan-empty">' + escapeHtml(loanListText.noLoans) + '</div>');
             return;
@@ -1710,6 +1731,13 @@ $(document).ready(function(){
 
         $list.html(rows.map(mobileLoanCard).join(''));
     }
+
+    $(window).on('resize', function () {
+        var $list = $('#loan_mobile_list');
+        if (loanTable && $list.data('stale') && $list.is(':visible')) {
+            renderMobileLoanList(loanTable.rows({page: 'current'}).data().toArray());
+        }
+    });
 
     function bulkChecks() { return $('#loan_list_table tbody .js-loan-bulk-check'); }
     function updateBulkBar() {
@@ -1796,9 +1824,21 @@ $(document).ready(function(){
                 extend: 'collection',
                 text: '<i class="fa fa-download" aria-hidden="true"></i> ' + @json($text('Export', 'នាំចេញ')) + ' <span class="caret"></span>',
                 className: 'btn btn-default btn-sm',
-                buttons: availableButtons.filter(function (button) {
+                buttons: [{
+                    text: '<i class="fa fa-file-excel-o" aria-hidden="true"></i> ' + @json($text('Excel: all loans', 'Excel៖ កម្ចីទាំងអស់')),
+                    titleAttr: @json($text('Every loan that matches the filters', 'គ្រប់កម្ចីតាមតម្រងដែលបានជ្រើស')),
+                    className: 'btn btn-default btn-sm js-export-all-loans',
+                    action: function (e, dt) {
+                        dt.button(e.currentTarget || e.target).disable();
+                        setTimeout(function () { dt.buttons('.js-export-all-loans').enable(); }, 8000); // no double click while the file is made
+                        window.location.href = "{{ route('loan-management.loans.export-excel', [], false) }}?" + $.param(dt.ajax.params());
+                    }
+                }].concat(availableButtons.filter(function (button) {
                     return ['copy', 'csv', 'excel', 'print', 'pdf'].indexOf(button.extend) !== -1;
-                })
+                }).map(function (button) {
+                    // These only know the rows on the screen.
+                    return $.extend({}, button, {text: button.text + ' ' + @json($text('(rows shown)', '(ជួរដែលបង្ហាញ)'))});
+                }))
             },
             availableButtons[5]
         ];
@@ -1934,6 +1974,109 @@ $(document).ready(function(){
             setLoanTableFeedback('error', loanListText.loadFailed);
         });
 
+    // "All" shows LOAN_CHUNK rows first and adds the next ones while scrolling: thousands of rows at once freeze the browser.
+    var LOAN_CHUNK = 100;
+    var moreLoans = {next: 0, total: 0, request: null, failed: false, seen: {}};
+
+    function allLoansInfo(shown, total) {
+        var text = loanListText.info.replace('_START_', '1').replace('_END_', shown.toLocaleString()).replace('_TOTAL_', total.toLocaleString());
+        if (moreLoans.failed) {
+            return text + ' · <a href="#" class="js-more-loans-retry">' + loanListText.moreFailed + '</a>';
+        }
+        return shown < total ? text + ' · ' + (moreLoans.request ? loanListText.processing : loanListText.scrollForMore) : text;
+    }
+
+    function showAllLoansInfo(api) {
+        $(api.table().container()).find('.dataTables_info').html(allLoansInfo(api.rows().count(), moreLoans.total));
+    }
+
+    function resetMoreLoans(api, json) {
+        if (moreLoans.request) moreLoans.request.abort();
+        var rows = json && Array.isArray(json.data) ? json.data : [];
+        moreLoans = {next: rows.length, total: json ? Number(json.recordsFiltered || 0) : 0, request: null, failed: false, seen: {}};
+        rows.forEach(function (row) { moreLoans.seen[row.id] = true; });
+    }
+
+    function appendLoans(api, rows) {
+        var internal = $.fn.dataTable.ext.internal;
+        var settings = api.settings()[0];
+        rows = rows.filter(function (row) { // a loan added meanwhile moves the others down by one
+            return !moreLoans.seen[row.id] && (moreLoans.seen[row.id] = true);
+        });
+        var fragment = document.createDocumentFragment();
+        rows.forEach(function (row) {
+            var index = internal._fnAddData(settings, row);
+            settings.aiDisplay.push(index);
+            internal._fnCreateTr(settings, index); // also runs createdRow
+            fragment.appendChild(settings.aoData[index].nTr);
+        });
+        api.table().body().appendChild(fragment);
+
+        var $list = $('#loan_mobile_list');
+        if ($list.is(':visible')) $list.append(rows.map(mobileLoanCard).join(''));
+
+        // A longer text can widen a column: line the heading and totals up again, at the same scroll place.
+        var head = $(api.table().header()).find('th').last()[0];
+        var cell = $(api.table().body()).find('tr').first().children().last()[0];
+        if (head && cell && Math.abs(head.getBoundingClientRect().left - cell.getBoundingClientRect().left) > 1) {
+            var body = $(api.table().container()).find('.dataTables_scrollBody')[0];
+            var place = body.scrollTop;
+            api.columns.adjust();
+            body.scrollTop = place;
+        }
+        updateBulkBar();
+    }
+
+    function loadMoreLoans() {
+        var api = loanTable;
+        if (!api || api.page.len() !== -1 || moreLoans.request || moreLoans.failed || moreLoans.next >= moreLoans.total) return;
+        var list = document.getElementById('loan_mobile_list');
+        if ($(list).is(':visible')) {
+            if (list.getBoundingClientRect().bottom > window.innerHeight + 1200) return;
+        } else {
+            var body = $(api.table().container()).find('.dataTables_scrollBody')[0];
+            if (body.scrollHeight - body.scrollTop - body.clientHeight > 1200) return;
+        }
+
+        var state = moreLoans;
+        var request = $.ajax({
+            url: "{{ route('loan-management.loans.list-data', [], false) }}",
+            dataType: 'json',
+            timeout: 45000,
+            data: $.extend({}, api.ajax.params(), {start: state.next, length: LOAN_CHUNK, more: 1})
+        });
+        state.request = request;
+        showAllLoansInfo(api);
+        request.done(function (json) {
+            if (state !== moreLoans) return; // the list was filtered or sorted meanwhile
+            state.request = null;
+            if (!json || !Array.isArray(json.data)) {
+                state.failed = true;
+            } else {
+                // An empty answer means loans were removed meanwhile: this is the end.
+                state.next = json.data.length ? state.next + json.data.length : state.total;
+                appendLoans(api, json.data);
+            }
+            showAllLoansInfo(api);
+            loadMoreLoans();
+        }).fail(function () {
+            if (state !== moreLoans) return;
+            state.request = null;
+            state.failed = true;
+            showAllLoansInfo(api);
+        });
+    }
+
+    $('#loan_list_table').on('preDraw.dt', function (e, settings) {
+        $(settings.nTableWrapper).toggleClass('lm-scroll-all', settings._iDisplayLength === -1);
+    });
+    $(window).on('scroll resize', loadMoreLoans);
+    $(document).on('click', '.js-more-loans-retry', function (e) {
+        e.preventDefault();
+        moreLoans.failed = false;
+        loadMoreLoans();
+    });
+
     loanTable = $('#loan_list_table').DataTable({
         processing: true,
         serverSide: true,
@@ -1942,13 +2085,14 @@ $(document).ready(function(){
         autoWidth: false,
         scrollX: true,
         pageLength: 25,
-        lengthMenu: [[10, 25, 50, 100, 250], [10, 25, 50, 100, 250]],
+        lengthMenu: [[10, 25, 50, 100, 250, -1], [10, 25, 50, 100, 250, @json($text('All', 'ទាំងអស់'))]],
         pagingType: 'simple_numbers',
         dom: "<'lm-dt-top'<'lm-dt-length'l><'lm-dt-buttons'B><'lm-dt-search'f>>" +
              "<'row'<'col-sm-12'tr>>" +
              "<'row lm-dt-bottom'<'col-sm-5'i><'col-sm-7'p>>",
         buttons: tableButtons,
         initComplete: function () {
+            $(this.api().table().container()).find('.dataTables_scrollBody').on('scroll', loadMoreLoans);
             $(this.api().table().container()).find('.dataTables_scrollBody').attr({
                 tabindex: 0,
                 role: 'region',
@@ -1962,6 +2106,7 @@ $(document).ready(function(){
             lengthMenu: loanListText.lengthMenu,
             info: loanListText.info,
             infoEmpty: loanListText.infoEmpty,
+            infoFiltered: @json($text('(from _MAX_ in all)', '(ក្នុងចំណោម _MAX_)')),
             emptyTable: loanListText.emptyTable,
             zeroRecords: loanListText.zeroRecords,
             paginate: {
@@ -1970,11 +2115,15 @@ $(document).ready(function(){
             }
         },
         order: [[2, 'desc']],
+        infoCallback: function (settings, start, end, max, total, text) {
+            return settings._iDisplayLength === -1 && total ? allLoansInfo(settings.aoData.length, total) : text;
+        },
         ajax: {
             url: "{{ route('loan-management.loans.list-data', [], false) }}",
             dataType: 'json',
             timeout: 45000,
             data: function(d){
+                if (d.length === -1) d.length = LOAN_CHUNK; // "All" starts with the first rows
                 d.date_from = $('#date_from').val();
                 d.date_to = $('#date_to').val();
                 d.date_range = $('#allLoansDateRange').val();
@@ -2019,7 +2168,13 @@ $(document).ready(function(){
             {data:'location_name_snapshot', name:'location_name_snapshot', searchable:false},
             {data:'collector_name_snapshot', name:'collector_name_snapshot'}
         ],
-        fnDrawCallback: function(){
+        // Amounts are formatted before DataTables measures the columns, so one measurement is enough.
+        createdRow: function (row) {
+            if (typeof __currency_convert_recursively === 'function') {
+                __currency_convert_recursively($(row));
+            }
+        },
+        footerCallback: function () {
             var response = this.api().ajax.json();
             var totals = response && response.totals ? response.totals : {};
             var footer = $(this.api().table().footer());
@@ -2032,11 +2187,15 @@ $(document).ready(function(){
                 }));
             });
             if (typeof __currency_convert_recursively === 'function') {
-                __currency_convert_recursively($('#loan_list_table').add(footer));
+                __currency_convert_recursively(footer);
             }
+        },
+        fnDrawCallback: function(){
             var api = this.api();
             var rows = api.rows({page: 'current'}).data().toArray();
+            resetMoreLoans(api, api.ajax.json());
             renderMobileLoanList(rows);
+            if (api.page.len() === -1) setTimeout(function () { showAllLoansInfo(api); loadMoreLoans(); }, 0);
             updateBulkBar(); // a new page of rows starts with nothing ticked
             updateLoanStats(api);
 
@@ -2056,6 +2215,11 @@ $(document).ready(function(){
             }
         }
     });
+
+    // Text width changes once the web font has loaded.
+    if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(function () { loanTable.columns.adjust(); });
+    }
 
     // Quick-filter when clicking a status card
     $(document).on('click', '.lm-status-card', function(e){
@@ -2137,12 +2301,11 @@ $(document).ready(function(){
             setLoanFilterCollapsed(! $loanFilter.hasClass('collapsed'));
         }
 
-        $loanFilterToggle.on('click', function(){
-            toggleLoanFilterPanel();
-        });
-
-        $loanFilter.find('.lm-loan-list-filter-toggle-label').on('click', function(){
-            toggleLoanFilterPanel();
+        // The whole bar opens and closes the filters, except Reset, which has its own action.
+        $loanFilter.find('.lm-loan-list-filter-toggle').on('click', function(event){
+            if (! $(event.target).closest('#loanFilterReset').length) {
+                toggleLoanFilterPanel();
+            }
         });
 
         $('#loanFilterApply').on('click', function(){
@@ -2181,6 +2344,22 @@ $(document).ready(function(){
         $openLoanActionOwner = null;
     }
 
+    function buildLoanActionMenu($button) {
+        var $list = $(document.getElementById('loanActionMenuTemplate').content.querySelector('ul').cloneNode(true));
+        $list.children('[data-need]').each(function () {
+            if (!Number($button.attr('data-' + $(this).attr('data-need')))) $(this).remove();
+        });
+        $list.find('a').each(function () {
+            var link = this;
+            ['href', 'data-href', 'data-url'].forEach(function (name) {
+                var value = link.getAttribute(name);
+                if (value) link.setAttribute(name, value.replace('__ID__', $button.attr('data-id')).replace('__CUSTOMER__', $button.attr('data-customer-id')));
+            });
+        });
+        $list.find('[data-customer]').attr('data-customer', $button.attr('data-customer'));
+        return $list;
+    }
+
     function positionLoanActionMenu($menu) {
         var $button = $menu.find('.js-loan-action-toggle').first();
         var $dropdown = $('body > .lm-loan-action-dropdown.is-floating').first();
@@ -2210,6 +2389,7 @@ $(document).ready(function(){
         $openLoanActionOwner = $menu;
         $menu.addClass('open');
         $(this).attr('aria-expanded', 'true');
+        if (!$menu.find('.lm-loan-action-dropdown').length) $menu.append(buildLoanActionMenu($(this)));
         $menu.find('.lm-loan-action-dropdown').first().addClass('is-floating').appendTo('body').show();
         positionLoanActionMenu($menu);
     });
@@ -2223,7 +2403,7 @@ $(document).ready(function(){
     $(document).on('click', '.lm-loan-action-dropdown a', closeLoanActionMenu);
 
     $(window).on('resize', closeLoanActionMenu);
-    $(document).on('scroll', '.dataTables_scrollBody', closeLoanActionMenu);
+    $(loanTable.table().container()).find('.dataTables_scrollBody').on('scroll', closeLoanActionMenu); // scroll does not bubble
 
     $(document).on('click', '.js-loan-blacklist-customer', function(e){
         e.preventDefault();
@@ -2272,6 +2452,7 @@ $(document).ready(function(){
         var status = $('#loanBulkStatus').val();
         var reason = $.trim($('#loanBulkReason').val());
         if (!ids.length) return;
+        if (ids.length > 500) { alert(loanListText.bulkTooMany); return; } // the server's limit
         if (!status) { alert(loanListText.bulkChooseStatus); $('#loanBulkStatus').focus(); return; }
         if ((status === 'cancelled' || status === 'rejected') && !reason) { alert(loanListText.bulkNeedReason); $('#loanBulkReason').focus(); return; }
         var label = $('#loanBulkStatus option:selected').text();
