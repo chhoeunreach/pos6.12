@@ -305,6 +305,12 @@
                             values.forEach(function(value, index) {
                                 tr.append($('<td>').text(value).css('white-space', 'nowrap'));
                             });
+                            if (row.selling_price_edit_url) {
+                                tr.find('td').eq(5).empty().append($('<span class="lot-price-cell">').append(
+                                    $('<button type="button" class="lot-price-edit lot-price-edit-value">').text(price(row.selling_price))
+                                        .attr('data-url', row.selling_price_edit_url).attr('data-price', Number(row.selling_price))
+                                        .attr('title', labels.editSellingPrice || 'Edit price')));
+                            }
                             if (Array.isArray(row.purchase_edit_links)) {
                                 if (row.purchase_edit_links.length) {
                                     var purchaseCell = tr.find('td').eq(4).empty();
@@ -417,6 +423,12 @@
                 else if (typeof options.refreshDashboard === 'function') options.refreshDashboard();
                 else window.location.reload();
             }
+        });
+        // Fired after a selling price in this list is saved.
+        document.addEventListener('lot-price-updated', function(event) {
+            event.preventDefault();
+            edited = true;
+            if (modal.hasClass('in')) load(page);
         });
         $('#finance-cost-search').on('input', function() {
             clearTimeout(searchTimer);

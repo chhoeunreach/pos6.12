@@ -47,7 +47,10 @@ test('rejects invalid prices, skips unchanged ones and closes on Escape', () => 
     f.input.value = '100'; f.send();
     assert.equal(f.window.document.querySelector('form'), null);
     f.window.document.querySelector('.lot-price-edit').click();
+    let popupKeys = 0;
+    f.window.document.body.addEventListener('keydown', () => popupKeys++);
     f.window.document.querySelector('form input').dispatchEvent(new f.window.KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
     assert.equal(f.window.document.querySelector('form'), null);
+    assert.equal(popupKeys, 0);
     assert.equal(f.requests.length, 0);
 });

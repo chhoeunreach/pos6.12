@@ -475,3 +475,22 @@ test('cost toolbar groups row controls and restores them when reopening ordinary
     assert.equal(f.$('.finance-cost-tools').prop('hidden'), true);
     assert.equal(f.$('.finance-cost-export-actions').prop('hidden'), true);
 });
+test('selling prices open the quick editor and a saved price refreshes the list and dashboard', () => {
+    const f = fixture();
+    f.$('.finance-sales-details').eq(1).trigger('click');
+    f.requests[0].success({page: 1, last_page: 1, total: 2, units: 2, rows: [
+        {units: 1, purchase_price: 50, selling_price: 110, amount: 50, selling_price_edit_url: '/lot/price/sell/5'},
+        {units: 1, purchase_price: 50, selling_price: 90, amount: 50, selling_price_edit_url: null}]});
+    const cells = f.$('#finance-sales-table tbody tr').map((i, row) => f.$(row).find('td').eq(5)).get();
+    const button = cells[0].find('.lot-price-cell > .lot-price-edit');
+    assert.equal(button.text(), '$110.00');
+    assert.equal(button.attr('data-url'), '/lot/price/sell/5');
+    assert.equal(button.attr('data-price'), '110');
+    assert.equal(cells[1].text(), '$90.00');
+    assert.equal(cells[1].find('button').length, 0);
+    const event = new f.dom.window.CustomEvent('lot-price-updated', {cancelable: true});
+    assert.equal(f.dom.window.document.dispatchEvent(event), false);
+    assert.equal(f.requests.length, 2);
+    f.$('#finance-sales-modal').trigger('hidden.bs.modal');
+    assert.equal(f.state.refreshes, 1);
+});

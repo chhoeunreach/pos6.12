@@ -101,6 +101,9 @@
         submit(event.target);
     });
     document.addEventListener('keydown', function(event) {
-        if (event.key === 'Escape' && event.target.closest && event.target.closest('.lot-price-form')) close(event.target.closest('.lot-price-cell'));
-    });
+        if (event.key !== 'Escape' || !event.target.closest || !event.target.closest('.lot-price-form')) return;
+        // Capture first, so Escape closes this editor and not the popup around it.
+        event.stopPropagation();
+        close(event.target.closest('.lot-price-cell'));
+    }, true);
 })();

@@ -921,6 +921,23 @@ class FinancialDashboardTest extends TestCase
         try { $this->purchaseCostRequest(['location_ids' => [2]]); $this->fail('Unselected locations cannot be edited'); } catch (HttpException $e) { $this->assertEquals(404, $e->getStatusCode()); }
     }
 
+    public function test_cost_sales_offer_selling_price_edits_only_to_permitted_users()
+    {
+        $this->salesPermissions = ['sell.view', 'stock_inventory.view', 'sell.update'];
+        $this->seedSales();
+        DB::table('transaction_sell_lines')->update(['unit_price_inc_tax' => 110]);
+        $rows = $this->salesRequest([], true)['rows'];
+        $sales = array_filter($rows, fn ($row) => $row['units'] > 0);
+        $this->assertNotEmpty($sales);
+        foreach ($sales as $row) $this->assertStringEndsWith('/lot/price/sell/'.$row['id'], $row['selling_price_edit_url']);
+        foreach ($rows as $row) {
+            if ($row['units'] < 0) $this->assertNull($row['selling_price_edit_url'], 'Returns need their own permission');
+            $this->assertArrayNotHasKey('sale_type', $row);
+        }
+        $this->salesPermissions = ['sell.view', 'stock_inventory.view'];
+        foreach ($this->salesRequest([], true)['rows'] as $row) $this->assertNull($row['selling_price_edit_url']);
+    }
+
     public function test_cost_sales_only_offers_quick_edits_for_accessible_received_purchase_lots()
     {
         $this->salesPermissions = ['sell.view', 'purchase.update'];

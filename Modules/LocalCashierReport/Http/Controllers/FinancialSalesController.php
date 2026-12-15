@@ -88,6 +88,11 @@ class FinancialSalesController extends Controller
                 $row->purchase_price_history_url = $user->can('stock_inventory.view') || $user->can('purchase.view') || $user->can('purchase.update')
                     ? route('reports.financial-purchase-price-history', ['sourceName' => $source, 'variation' => $row->variation_id, 'report_lang' => $request->input('report_lang', 'km')]) : null;
                 $row->edit_url = null;
+                // The price editor writes to the main database only. A sale line stands alone; a return line points to its sale.
+                $ownPrice = ($row->sale_type === 'sell') === ($row->parent_sell_line_id === null);
+                $row->selling_price_edit_url = $source === 'main' && $ownPrice && $row->selling_price !== null && Route::has('ssi.lot.price.update')
+                    && \Modules\SmartStockInventory\Services\LotHistoryPriceService::allows($user, $row->sale_type)
+                    ? route('ssi.lot.price.update', ['type' => $row->sale_type, 'line' => $row->id]) : null;
                 $row->lot_history_links = [];
                 if ($user->can('stock_inventory.view')) {
                     $historyRoute = ($source === 'main' ? '' : $source.'.').'ssi.lot.history';
@@ -110,7 +115,7 @@ class FinancialSalesController extends Controller
                             'url' => route('reports.financial-purchase-line.show', ['sourceName' => $source, 'line' => $purchase->purchase_line_id, 'report_lang' => $request->input('report_lang', 'km')])];
                     }
                 }
-                unset($row->purchase_line_ids, $row->enable_stock, $row->variation_id);
+                unset($row->purchase_line_ids, $row->enable_stock, $row->variation_id, $row->sale_type, $row->parent_sell_line_id);
                 $rows->push($row);
             }
         }

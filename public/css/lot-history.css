@@ -71,6 +71,8 @@
 .lot-price-edit{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:1px solid #d3deea;border-radius:5px;background:#fff;color:#397ac0;font-size:13px;line-height:1;cursor:pointer}
 .lot-price-edit:before{content:"\270E"}
 .lot-price-edit:hover,.lot-price-edit:focus{background:#e6f0fb;border-color:#397ac0}
+.lot-price-edit-value{width:auto;gap:5px;padding:0 8px;font-family:inherit;font-size:inherit;white-space:nowrap}
+.lot-price-edit-value:before{order:1}
 .lot-price-cell.is-editing>:not(.lot-price-form){display:none}
 .lot-price-form{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:5px;width:210px;margin:0;white-space:normal;text-align:right}
 .lot-price-form input{flex:1 1 100%;min-width:0;height:32px;padding:4px 8px;border:1px solid #397ac0;border-radius:5px;background:#fff;color:#233e59;font:inherit;text-align:right}
