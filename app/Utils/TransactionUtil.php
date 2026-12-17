@@ -4193,6 +4193,108 @@ class TransactionUtil extends Util
      */
     public function getOpeningClosingStock($business_id, $date, $location_id, $is_opening = false, $by_sale_price = false, $filters = [], $permitted_locations = null)
     {
+        $end_of_date = $date . ' 23:59:59';
+        $query = $this->stockValueQuery($business_id, $location_id, $filters, $permitted_locations);
+        $price_query_part = $this->stockPriceExpression($by_sale_price);
+
+        $sold_subquery = $this->soldQuantityQuery($end_of_date)
+            ->addSelect(DB::raw('COALESCE(SUM(tspl.quantity - COALESCE(tspl.qty_returned, 0)), 0) as total_sold_qty'));
+
+        //If opening
+        if ($is_opening) {
+            $this->whereInOpeningStock($query, $end_of_date, $this->endOfNextDay($date));
+        } else {
+            $query->where('purchase.transaction_date', '<=', $end_of_date);
+        }
+
+        $details = $query->leftJoinSub($sold_subquery, 'sold_qty', 'sold_qty.purchase_line_id', '=', 'purchase_lines.id')
+            ->select(
+                DB::raw("SUM((purchase_lines.quantity - purchase_lines.quantity_returned - purchase_lines.quantity_adjusted - COALESCE(sold_qty.total_sold_qty, 0)) * $price_query_part) as stock")
+            )
+            ->first();
+
+        return $details->stock;
+    }
+
+    /**
+     * Opening and closing stock value of a period, read in a single pass over the
+     * stock history. Equal to calling getOpeningClosingStock() once for each date.
+     *
+     * @param  string  $opening_date  day before the period starts (Y-m-d)
+     * @param  string  $closing_date  last day of the period (Y-m-d)
+     * @return array ['opening' => value, 'closing' => value]
+     */
+    public function getOpeningAndClosingStock($business_id, $opening_date, $closing_date, $location_id, $by_sale_price = false, $filters = [], $permitted_locations = null)
+    {
+        $opening_end = $opening_date . ' 23:59:59';
+        $opening_stock_end = $this->endOfNextDay($opening_date);
+        $closing_end = $closing_date . ' 23:59:59';
+
+        $sold_qty = 'tspl.quantity - COALESCE(tspl.qty_returned, 0)';
+        $sold_subquery = $this->soldQuantityQuery(max($opening_end, $closing_end))
+            ->selectRaw("SUM(IF(sale.transaction_date <= ?, $sold_qty, 0)) as opening_sold_qty", [$opening_end])
+            ->selectRaw("SUM(IF(sale.transaction_date <= ?, $sold_qty, 0)) as closing_sold_qty", [$closing_end]);
+
+        $received_qty = 'purchase_lines.quantity - purchase_lines.quantity_returned - purchase_lines.quantity_adjusted';
+        $price = $this->stockPriceExpression($by_sale_price);
+
+        // The outer range is the union of both periods; each SUM applies its own cutoff.
+        $details = $this->stockValueQuery($business_id, $location_id, $filters, $permitted_locations)
+            ->leftJoinSub($sold_subquery, 'sold_qty', 'sold_qty.purchase_line_id', '=', 'purchase_lines.id')
+            ->where('purchase.transaction_date', '<=', max($opening_stock_end, $closing_end))
+            ->selectRaw(
+                "SUM(IF(purchase.transaction_date <= ? OR (purchase.transaction_date <= ? AND purchase.type = 'opening_stock'), ($received_qty - COALESCE(sold_qty.opening_sold_qty, 0)) * $price, NULL)) as opening",
+                [$opening_end, $opening_stock_end]
+            )
+            ->selectRaw(
+                "SUM(IF(purchase.transaction_date <= ?, ($received_qty - COALESCE(sold_qty.closing_sold_qty, 0)) * $price, NULL)) as closing",
+                [$closing_end]
+            )
+            ->first();
+
+        return ['opening' => $details->opening ?? 0, 'closing' => $details->closing ?? 0];
+    }
+
+    private function endOfNextDay($date)
+    {
+        return \Carbon::createFromFormat('Y-m-d', $date)->addDay()->format('Y-m-d') . ' 23:59:59';
+    }
+
+    private function stockPriceExpression($by_sale_price)
+    {
+        return $by_sale_price ? 'v.sell_price_inc_tax'
+            : '(purchase_lines.purchase_price + COALESCE(purchase_lines.item_tax, 0))';
+    }
+
+    /**
+     * Quantity sold per purchase line — runs ONCE, not once per purchase line.
+     */
+    private function soldQuantityQuery($end_of_date)
+    {
+        return DB::table('transaction_sell_lines_purchase_lines as tspl')
+            ->join('transaction_sell_lines as tsl', 'tspl.sell_line_id', '=', 'tsl.id')
+            ->join('transactions as sale', 'tsl.transaction_id', '=', 'sale.id')
+            ->where('sale.transaction_date', '<=', $end_of_date)
+            ->select('tspl.purchase_line_id')
+            ->groupBy('tspl.purchase_line_id');
+    }
+
+    private function whereInOpeningStock($query, $end_of_date, $next_day_end)
+    {
+        $query->where(function ($query) use ($end_of_date, $next_day_end) {
+            $query->where('purchase.transaction_date', '<=', $end_of_date)
+                ->orWhere(function ($q) use ($next_day_end) {
+                    $q->where('purchase.transaction_date', '<=', $next_day_end)
+                      ->where('purchase.type', 'opening_stock');
+                });
+        });
+    }
+
+    /**
+     * Purchase lines that make up the stock value, with the report filters applied.
+     */
+    private function stockValueQuery($business_id, $location_id, $filters, $permitted_locations)
+    {
         $query = PurchaseLine::join(
             'transactions as purchase',
             'purchase_lines.transaction_id',
@@ -4201,13 +4303,6 @@ class TransactionUtil extends Util
         )
         ->where('purchase.type', '!=', 'purchase_order')
         ->where('purchase.business_id', $business_id);
-
-        $price_query_part = '(purchase_lines.purchase_price + 
-                            COALESCE(purchase_lines.item_tax, 0))';
-
-        if ($by_sale_price) {
-            $price_query_part = 'v.sell_price_inc_tax';
-        }
 
         $query->leftjoin('variations as v', 'v.id', '=', 'purchase_lines.variation_id')
                 ->leftjoin('products as p', 'p.id', '=', 'purchase_lines.product_id');
@@ -4227,39 +4322,6 @@ class TransactionUtil extends Util
         if (! empty($filters['user_id'])) {
             $query->where('purchase.created_by', $filters['user_id']);
         }
-
-        // Build sold quantities subquery — runs ONCE, not once per purchase line
-        $end_of_date = $date . ' 23:59:59';
-        $sold_subquery = DB::table('transaction_sell_lines_purchase_lines as tspl')
-            ->join('transaction_sell_lines as tsl', 'tspl.sell_line_id', '=', 'tsl.id')
-            ->join('transactions as sale', 'tsl.transaction_id', '=', 'sale.id')
-            ->where('sale.transaction_date', '<=', $end_of_date)
-            ->select(
-                'tspl.purchase_line_id',
-                DB::raw('COALESCE(SUM(tspl.quantity - COALESCE(tspl.qty_returned, 0)), 0) as total_sold_qty')
-            )
-            ->groupBy('tspl.purchase_line_id');
-
-        //If opening
-        if ($is_opening) {
-            $next_day = \Carbon::createFromFormat('Y-m-d', $date)->addDay()->format('Y-m-d');
-            $next_day_end = $next_day . ' 23:59:59';
-
-            $query->where(function ($query) use ($end_of_date, $next_day_end) {
-                $query->where('purchase.transaction_date', '<=', $end_of_date)
-                    ->orWhere(function ($q) use ($next_day_end) {
-                        $q->where('purchase.transaction_date', '<=', $next_day_end)
-                          ->where('purchase.type', 'opening_stock');
-                    });
-            });
-        } else {
-            $query->where('purchase.transaction_date', '<=', $end_of_date);
-        }
-
-        $query->leftJoinSub($sold_subquery, 'sold_qty', 'sold_qty.purchase_line_id', '=', 'purchase_lines.id')
-            ->select(
-                DB::raw("SUM((purchase_lines.quantity - purchase_lines.quantity_returned - purchase_lines.quantity_adjusted - COALESCE(sold_qty.total_sold_qty, 0)) * $price_query_part) as stock")
-            );
 
         //Check for permitted locations of a user
         if(!empty($permitted_locations)) {
@@ -4282,9 +4344,7 @@ class TransactionUtil extends Util
             }
         }
 
-        $details = $query->first();
-
-        return $details->stock;
+        return $query;
     }
 
     /**
@@ -5081,12 +5141,8 @@ class TransactionUtil extends Util
                 (TSPL.quantity - TSPL.qty_returned) * (transaction_sell_lines.unit_price_inc_tax - PL.purchase_price_inc_tax)) )) AS gross_profit')
             );
 
-        if (! empty($start_date) && ! empty($end_date) && $start_date != $end_date) {
-            $query->whereDate('sale.transaction_date', '>=', $start_date)
-                ->whereDate('sale.transaction_date', '<=', $end_date);
-        }
-        if (! empty($start_date) && ! empty($end_date) && $start_date == $end_date) {
-            $query->whereDate('sale.transaction_date', $end_date);
+        if (! empty($start_date) && ! empty($end_date)) {
+            $this->whereDateRange($query, 'sale.transaction_date', $start_date, $end_date);
         }
 
         if(!empty($permitted_locations)) {
@@ -5489,9 +5545,10 @@ class TransactionUtil extends Util
      * list sell
      *
      * @param  int  $business_id
+     * @param  bool  $with_aggregates  false when loadSellListAggregates() fills the totals after paging
      * @return object
      */
-    public function getListSells($business_id, $sale_type = 'sell', $only_count = false)
+    public function getListSells($business_id, $sale_type = 'sell', $only_count = false, $with_aggregates = true)
     {
         $sells = Transaction::leftJoin('contacts', 'transactions.contact_id', '=', 'contacts.id')
                 ->join(
@@ -5513,46 +5570,10 @@ class TransactionUtil extends Util
                 ->leftJoin('users as dp', 'transactions.delivery_person', '=', 'dp.id')
                 ->leftJoin('res_tables as tables', 'transactions.res_table_id', '=', 'tables.id')
                 ->leftJoin(
-                    'transactions AS SR',
-                    'transactions.id',
-                    '=',
-                    'SR.return_parent_id'
-                )
-                ->leftJoin(
                     'types_of_services AS tos',
                     'transactions.types_of_service_id',
                     '=',
                     'tos.id'
-                )
-                // Pre-aggregate sell line totals per transaction and join once
-                ->leftJoinSub(
-                    DB::table('transaction_sell_lines as tsl')
-                        ->selectRaw('tsl.transaction_id, COUNT(DISTINCT tsl.id) as total_items, SUM(tsl.quantity - tsl.so_quantity_invoiced) as so_qty_remaining')
-                        ->whereNull('tsl.parent_sell_line_id')
-                        ->groupBy('tsl.transaction_id'),
-                    'tsl_agg',
-                    function ($join) {
-                        $join->on('tsl_agg.transaction_id', '=', 'transactions.id');
-                    }
-                )
-                // Pre-aggregate payment totals per transaction — avoids correlated subquery
-                ->leftJoinSub(
-                    DB::table('transaction_payments')
-                        ->selectRaw('transaction_id, SUM(IF(is_return = 1, -1 * amount, amount)) as total_paid')
-                        ->groupBy('transaction_id'),
-                    'tp_agg',
-                    function ($join) {
-                        $join->on('tp_agg.transaction_id', '=', 'transactions.id');
-                    }
-                )
-                ->leftJoinSub(
-                    DB::table('transaction_payments')
-                        ->selectRaw('transaction_id, SUM(amount) as return_paid')
-                        ->groupBy('transaction_id'),
-                    'tp_return_agg',
-                    function ($join) {
-                        $join->on('tp_return_agg.transaction_id', '=', 'SR.id');
-                    }
                 )
                 ->select(
                     'transactions.id',
@@ -5594,21 +5615,31 @@ class TransactionUtil extends Util
                     'transactions.custom_field_4',
                     DB::raw('DATE_FORMAT(transactions.transaction_date, "%Y/%m/%d") as sale_date'),
                     DB::raw("CONCAT(COALESCE(u.surname, ''),' ',COALESCE(u.first_name, ''),' ',COALESCE(u.last_name,'')) as added_by"),
-                    DB::raw('COALESCE(tp_agg.total_paid, 0) as total_paid'),
                     'bl.name as business_location',
-                    DB::raw('COUNT(SR.id) as return_exists'),
-                    DB::raw('COALESCE(tp_return_agg.return_paid, 0) as return_paid'),
-                    DB::raw('COALESCE(SR.final_total, 0) as amount_return'),
-                    'SR.id as return_transaction_id',
                     'tos.name as types_of_service_name',
                     'transactions.service_custom_field_1',
-                    DB::raw('COALESCE(tsl_agg.total_items, 0) as total_items'),
                     DB::raw("CONCAT(COALESCE(ss.surname, ''),' ',COALESCE(ss.first_name, ''),' ',COALESCE(ss.last_name,'')) as waiter"),
                     'tables.name as table_name',
-                    DB::raw('COALESCE(tsl_agg.so_qty_remaining, 0) as so_qty_remaining'),
                     'transactions.is_export',
                     DB::raw("CONCAT(COALESCE(dp.surname, ''),' ',COALESCE(dp.first_name, ''),' ',COALESCE(dp.last_name,'')) as delivery_person")
                 );
+
+            if ($with_aggregates) {
+                // A sell can have several returns, so callers must group by transactions.id
+                $sells->leftJoin('transactions AS SR', 'transactions.id', '=', 'SR.return_parent_id')
+                    ->leftJoinSub($this->sellLineTotalsQuery(), 'tsl_agg', 'tsl_agg.transaction_id', '=', 'transactions.id')
+                    ->leftJoinSub($this->sellPaymentTotalsQuery(), 'tp_agg', 'tp_agg.transaction_id', '=', 'transactions.id')
+                    ->leftJoinSub($this->sellReturnPaymentTotalsQuery(), 'tp_return_agg', 'tp_return_agg.transaction_id', '=', 'SR.id')
+                    ->addSelect(
+                        DB::raw('COALESCE(tp_agg.total_paid, 0) as total_paid'),
+                        DB::raw('COUNT(SR.id) as return_exists'),
+                        DB::raw('COALESCE(SR.final_total, 0) as amount_return'),
+                        'SR.id as return_transaction_id',
+                        DB::raw('COALESCE(tp_return_agg.return_paid, 0) as return_paid'),
+                        DB::raw('COALESCE(tsl_agg.total_items, 0) as total_items'),
+                        DB::raw('COALESCE(tsl_agg.so_qty_remaining, 0) as so_qty_remaining')
+                    );
+            }
         }
 
         if ($sale_type == 'sell') {
@@ -5616,6 +5647,64 @@ class TransactionUtil extends Util
         }
 
         return $sells;
+    }
+
+    /**
+     * Totals that getListSells() can leave out when the list is paged.
+     */
+    public const SELL_LIST_AGGREGATES = ['total_paid', 'return_exists', 'amount_return', 'return_transaction_id', 'return_paid', 'total_items', 'so_qty_remaining'];
+
+    private function sellLineTotalsQuery()
+    {
+        return DB::table('transaction_sell_lines as tsl')
+            ->selectRaw('tsl.transaction_id, COUNT(DISTINCT tsl.id) as total_items, SUM(tsl.quantity - tsl.so_quantity_invoiced) as so_qty_remaining')
+            ->whereNull('tsl.parent_sell_line_id')
+            ->groupBy('tsl.transaction_id');
+    }
+
+    private function sellPaymentTotalsQuery()
+    {
+        return DB::table('transaction_payments')
+            ->selectRaw('transaction_id, SUM(IF(is_return = 1, -1 * amount, amount)) as total_paid')
+            ->groupBy('transaction_id');
+    }
+
+    private function sellReturnPaymentTotalsQuery()
+    {
+        return DB::table('transaction_payments')
+            ->selectRaw('transaction_id, SUM(amount) as return_paid')
+            ->groupBy('transaction_id');
+    }
+
+    /**
+     * Fills SELL_LIST_AGGREGATES on rows fetched with getListSells(..., $with_aggregates = false).
+     *
+     * @param  \Illuminate\Support\Collection  $sells
+     * @return void
+     */
+    public function loadSellListAggregates($sells)
+    {
+        $ids = $sells->pluck('id')->all();
+        $returns = DB::table('transactions')->whereIn('return_parent_id', $ids)->orderBy('id')
+            ->get(['id', 'return_parent_id', 'final_total'])->groupBy('return_parent_id');
+        $return_ids = $returns->map(fn ($group) => $group->first()->id)->all();
+
+        $lines = $this->sellLineTotalsQuery()->whereIn('tsl.transaction_id', $ids)->get()->keyBy('transaction_id');
+        $payments = $this->sellPaymentTotalsQuery()->whereIn('transaction_id', $ids)->pluck('total_paid', 'transaction_id');
+        $return_payments = empty($return_ids) ? collect()
+            : $this->sellReturnPaymentTotalsQuery()->whereIn('transaction_id', $return_ids)->pluck('return_paid', 'transaction_id');
+
+        foreach ($sells as $sell) {
+            $line = $lines->get($sell->id);
+            $sell->total_paid = $payments->get($sell->id) ?? '0.0000';
+            $sell_returns = $returns->get($sell->id);
+            $sell->return_exists = $sell_returns ? $sell_returns->count() : 0;
+            $sell->return_transaction_id = $sell_returns ? $sell_returns->first()->id : null;
+            $sell->amount_return = $sell_returns ? $sell_returns->first()->final_total : '0.0000';
+            $sell->return_paid = $return_payments->get($sell->return_transaction_id) ?? '0.0000';
+            $sell->total_items = $line->total_items ?? 0;
+            $sell->so_qty_remaining = $line->so_qty_remaining ?? '0.0000';
+        }
     }
 
     /**
@@ -6060,27 +6149,18 @@ class TransactionUtil extends Util
         $user_id,
         $permitted_locations
     ) {
-        $payment_subquery = DB::table('transaction_payments')
-            ->select(
-                'transaction_id',
-                DB::raw('COALESCE(SUM(amount), 0) as total_paid'),
-                DB::raw("COALESCE(SUM(IF(is_return = 1, -1*amount, amount)), 0) as net_paid")
-            )
-            ->groupBy('transaction_id');
-
         $query = Transaction::where('transactions.business_id', $business_id)
-            ->leftJoinSub($payment_subquery, 'tp', 'tp.transaction_id', 'transactions.id')
+            // Every total below belongs to one of these types; naming them lets the date range use an index.
+            ->whereIn('transactions.type', ['purchase', 'purchase_return', 'sell', 'sell_return', 'sell_transfer', 'expense', 'expense_refund', 'stock_adjustment'])
             ->select(
                 // Purchase totals
                 DB::raw("SUM(IF(transactions.type = 'purchase', final_total, 0)) as final_total_sum"),
-                DB::raw("SUM(IF(transactions.type = 'purchase', COALESCE(tp.total_paid, 0), 0)) as purchase_total_paid"),
                 DB::raw("SUM(IF(transactions.type = 'purchase', total_before_tax, 0)) as total_before_tax_sum"),
                 DB::raw("SUM(IF(transactions.type = 'purchase', shipping_charges, 0)) as purchase_shipping_charges"),
                 DB::raw("SUM(IF(transactions.type = 'purchase', additional_expense_value_1 + additional_expense_value_2 + additional_expense_value_3 + additional_expense_value_4, 0)) as purchase_expense"),
                 // Sell totals
                 DB::raw("SUM(IF(transactions.type = 'sell' AND transactions.status = 'final', final_total, 0)) as total_sell"),
                 DB::raw("SUM(IF(transactions.type = 'sell' AND transactions.status = 'final', final_total - tax_amount, 0)) as total_exc_tax"),
-                DB::raw("SUM(IF(transactions.type = 'sell' AND transactions.status = 'final', final_total - COALESCE(tp.net_paid, 0), 0)) as total_due"),
                 DB::raw("SUM(IF(transactions.type = 'sell' AND transactions.status = 'final', total_before_tax, 0)) as sell_total_before_tax"),
                 DB::raw("SUM(IF(transactions.type = 'sell' AND transactions.status = 'final', shipping_charges, 0)) as sell_shipping_charges"),
                 DB::raw("SUM(IF(transactions.type = 'sell' AND transactions.status = 'final', additional_expense_value_1 + additional_expense_value_2 + additional_expense_value_3 + additional_expense_value_4, 0)) as sell_expense"),
@@ -6113,8 +6193,7 @@ class TransactionUtil extends Util
         }
 
         if (! empty($start_date) && ! empty($end_date)) {
-            $query->whereDate('transactions.transaction_date', '>=', $start_date)
-                ->whereDate('transactions.transaction_date', '<=', $end_date);
+            $this->whereDateRange($query, 'transactions.transaction_date', $start_date, $end_date);
         }
 
         if (empty($start_date) && ! empty($end_date)) {
@@ -6134,7 +6213,6 @@ class TransactionUtil extends Util
         return [
             'purchase_details' => [
                 'final_total_sum' => $result->final_total_sum ?? 0,
-                'total_paid' => $result->purchase_total_paid ?? 0,
                 'total_before_tax_sum' => $result->total_before_tax_sum ?? 0,
                 'total_shipping_charges' => $result->purchase_shipping_charges ?? 0,
                 'total_expense' => $result->purchase_expense ?? 0,
@@ -6142,7 +6220,6 @@ class TransactionUtil extends Util
             'sell_details' => [
                 'total_sell' => $result->total_sell ?? 0,
                 'total_before_tax' => $result->sell_total_before_tax ?? 0,
-                'total_due' => $result->total_due ?? 0,
                 'total_shipping_charges' => $result->sell_shipping_charges ?? 0,
                 'total_expense' => $result->sell_expense ?? 0,
             ],
@@ -6164,6 +6241,15 @@ class TransactionUtil extends Util
         ];
     }
 
+    /**
+     * Same rows as whereDate() on both ends, but the bare column can use an index.
+     */
+    private function whereDateRange($query, $column, $start_date, $end_date)
+    {
+        $query->where($column, '>=', \Carbon::parse($start_date)->format('Y-m-d') . ' 00:00:00')
+            ->where($column, '<', \Carbon::parse($end_date)->addDay()->format('Y-m-d') . ' 00:00:00');
+    }
+
     //
     public function getProfitLossDetails($business_id, $location_id, $start_date, $end_date, $user_id = null, $permitted_locations = null)
     {
@@ -6171,19 +6257,10 @@ class TransactionUtil extends Util
         $day_before_start_date = \Carbon::createFromFormat('Y-m-d', $start_date)->subDay()->format('Y-m-d');
 
         $filters = ['user_id' => $user_id];
-        //Get Opening stock
-        $opening_stock = $this->getOpeningClosingStock($business_id, $day_before_start_date, $location_id, true, false, $filters, $permitted_locations);
-
-        //Get Closing stock
-        $closing_stock = $this->getOpeningClosingStock(
-            $business_id,
-            $end_date,
-            $location_id,
-            false,
-            false,
-            $filters,
-            $permitted_locations
-        );
+        //Get Opening and Closing stock
+        $stock = $this->getOpeningAndClosingStock($business_id, $day_before_start_date, $end_date, $location_id, false, $filters, $permitted_locations);
+        $opening_stock = $stock['opening'];
+        $closing_stock = $stock['closing'];
 
         //Get all transaction totals in a single query (replaces 3 separate calls)
         $combined = $this->getCombinedReportTotals(

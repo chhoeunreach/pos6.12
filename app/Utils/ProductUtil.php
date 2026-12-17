@@ -1879,15 +1879,17 @@ class ProductUtil extends Util
 
     }
 
-    public function getProductStockDetails($business_id, $filters, $for)
+    /**
+     * Totals that getProductStockDetails() can leave out when the report is paged.
+     */
+    public const STOCK_REPORT_AGGREGATES = ['total_sold', 'total_transfered', 'total_adjusted', 'stock_price', 'total_mfg_stock'];
+
+    /**
+     * @param  bool  $with_aggregates  false when loadStockReportAggregates() fills the totals after paging
+     */
+    public function getProductStockDetails($business_id, $filters, $for, $with_aggregates = true)
     {
-        $location_ids = [];
-        if (! empty($filters['location_id'])) {
-            $location_ids = is_array($filters['location_id']) ? $filters['location_id'] : [$filters['location_id']];
-            $location_ids = array_values(array_filter($location_ids, function ($location_id) {
-                return $location_id !== null && $location_id !== '';
-            }));
-        }
+        $location_ids = $this->stockReportLocationIds($filters);
 
         $query = Variation::join('products as p', 'p.id', '=', 'variations.product_id')
                   ->join('units', 'p.unit_id', '=', 'units.id')
@@ -1964,103 +1966,7 @@ class ProductUtil extends Util
             $query->where('p.repair_model_id', request()->get('repair_model_id'));
         }
 
-        $pl_query_string = $this->get_pl_quantity_sum_string('pl');
-        $aggregate_location_ids = null;
-
-        if ($permitted_locations != 'all') {
-            $aggregate_location_ids = $permitted_locations;
-        }
-
-        if (! empty($location_ids)) {
-            $aggregate_location_ids = $location_ids;
-        }
-
-        $apply_aggregate_location_filter = function ($subquery) use ($aggregate_location_ids) {
-            if (! empty($aggregate_location_ids)) {
-                $subquery->whereIn('transactions.location_id', $aggregate_location_ids);
-            }
-        };
-
-        $sold_subquery = DB::table('transactions')
-            ->join('transaction_sell_lines as TSL', 'transactions.id', '=', 'TSL.transaction_id')
-            ->where('transactions.business_id', $business_id)
-            ->where('transactions.status', 'final')
-            ->where('transactions.type', 'sell')
-            ->select(
-                'TSL.variation_id',
-                'transactions.location_id',
-                DB::raw('SUM(TSL.quantity - TSL.quantity_returned) as total_sold')
-            )
-            ->groupBy('TSL.variation_id', 'transactions.location_id');
-        $apply_aggregate_location_filter($sold_subquery);
-
-        $transfer_subquery = DB::table('transactions')
-            ->join('transaction_sell_lines as TSL', 'transactions.id', '=', 'TSL.transaction_id')
-            ->where('transactions.business_id', $business_id)
-            ->where('transactions.status', 'final')
-            ->where('transactions.type', 'sell_transfer')
-            ->select(
-                'TSL.variation_id',
-                'transactions.location_id',
-                DB::raw('SUM(TSL.quantity) as total_transfered')
-            )
-            ->groupBy('TSL.variation_id', 'transactions.location_id');
-        $apply_aggregate_location_filter($transfer_subquery);
-
-        $adjusted_subquery = DB::table('transactions')
-            ->join('stock_adjustment_lines as SAL', 'transactions.id', '=', 'SAL.transaction_id')
-            ->where('transactions.business_id', $business_id)
-            ->where('transactions.type', 'stock_adjustment')
-            ->select(
-                'SAL.variation_id',
-                'transactions.location_id',
-                DB::raw('SUM(SAL.quantity) as total_adjusted')
-            )
-            ->groupBy('SAL.variation_id', 'transactions.location_id');
-        $apply_aggregate_location_filter($adjusted_subquery);
-
-        $stock_price_subquery = DB::table('transactions')
-            ->join('purchase_lines as pl', 'transactions.id', '=', 'pl.transaction_id')
-            ->where('transactions.business_id', $business_id)
-            ->where(function ($q) {
-                $q->where('transactions.status', 'received')
-                    ->orWhere('transactions.type', 'purchase_return');
-            })
-            ->select(
-                'pl.variation_id',
-                'transactions.location_id',
-                DB::raw("SUM(COALESCE(pl.quantity - ($pl_query_string), 0) * pl.purchase_price_inc_tax) as stock_price")
-            )
-            ->groupBy('pl.variation_id', 'transactions.location_id');
-        $apply_aggregate_location_filter($stock_price_subquery);
-
-        if ($for == 'view_product' && ! empty(request()->input('product_id'))) {
-            $location_filter = 'AND transactions.location_id=l.id';
-        }
-
-        $query
-            ->leftJoinSub($sold_subquery, 'stock_report_sold', function ($join) {
-                $join->on('stock_report_sold.variation_id', '=', 'variations.id')
-                    ->on('stock_report_sold.location_id', '=', 'vld.location_id');
-            })
-            ->leftJoinSub($transfer_subquery, 'stock_report_transfered', function ($join) {
-                $join->on('stock_report_transfered.variation_id', '=', 'variations.id')
-                    ->on('stock_report_transfered.location_id', '=', 'vld.location_id');
-            })
-            ->leftJoinSub($adjusted_subquery, 'stock_report_adjusted', function ($join) {
-                $join->on('stock_report_adjusted.variation_id', '=', 'variations.id')
-                    ->on('stock_report_adjusted.location_id', '=', 'vld.location_id');
-            })
-            ->leftJoinSub($stock_price_subquery, 'stock_report_stock_price', function ($join) {
-                $join->on('stock_report_stock_price.variation_id', '=', 'variations.id')
-                    ->on('stock_report_stock_price.location_id', '=', 'vld.location_id');
-            });
-
         $products = $query->select(
-            DB::raw('COALESCE(stock_report_sold.total_sold, 0) as total_sold'),
-            DB::raw('COALESCE(stock_report_transfered.total_transfered, 0) as total_transfered'),
-            DB::raw('COALESCE(stock_report_adjusted.total_adjusted, 0) as total_adjusted'),
-            DB::raw('COALESCE(stock_report_stock_price.stock_price, 0) as stock_price'),
             DB::raw('SUM(vld.qty_available) as stock'),
             'variations.sub_sku as sku',
             'p.name as product',
@@ -2088,27 +1994,16 @@ class ProductUtil extends Util
             $products->havingRaw('SUM(vld.qty_available) < 0');
         }
 
-        if (isset($filters['show_manufacturing_data']) && $filters['show_manufacturing_data']) {
-            $pl_query_string = $this->get_pl_quantity_sum_string('PL');
-            $mfg_stock_subquery = DB::table('transactions')
-                ->join('purchase_lines as PL', 'transactions.id', '=', 'PL.transaction_id')
-                ->where('transactions.business_id', $business_id)
-                ->where('transactions.status', 'received')
-                ->where('transactions.type', 'production_purchase')
-                ->select(
-                    'PL.variation_id',
-                    'transactions.location_id',
-                    DB::raw("COALESCE(SUM(PL.quantity - ($pl_query_string)), 0) as total_mfg_stock")
-                )
-                ->groupBy('PL.variation_id', 'transactions.location_id');
-            $apply_aggregate_location_filter($mfg_stock_subquery);
-
-            $products
-                ->leftJoinSub($mfg_stock_subquery, 'stock_report_mfg_stock', function ($join) {
-                    $join->on('stock_report_mfg_stock.variation_id', '=', 'variations.id')
-                        ->on('stock_report_mfg_stock.location_id', '=', 'vld.location_id');
-                })
-                ->addSelect(DB::raw('COALESCE(stock_report_mfg_stock.total_mfg_stock, 0) as total_mfg_stock'));
+        if ($with_aggregates) {
+            foreach ($this->stockReportAggregateQueries($business_id, $filters) as $column => $aggregate) {
+                $alias = 'stock_report_'.$column;
+                $products
+                    ->leftJoinSub($aggregate, $alias, function ($join) use ($alias) {
+                        $join->on($alias.'.variation_id', '=', 'variations.id')
+                            ->on($alias.'.location_id', '=', 'vld.location_id');
+                    })
+                    ->addSelect(DB::raw("COALESCE({$alias}.{$column}, 0) as {$column}"));
+            }
         }
 
         if (! empty($filters['product_id'])) {
@@ -2122,6 +2017,101 @@ class ProductUtil extends Util
             return $products->paginate();
         } else {
             return $products;
+        }
+    }
+
+    private function stockReportLocationIds($filters)
+    {
+        if (empty($filters['location_id'])) {
+            return [];
+        }
+
+        $location_ids = is_array($filters['location_id']) ? $filters['location_id'] : [$filters['location_id']];
+
+        return array_values(array_filter($location_ids, function ($location_id) {
+            return $location_id !== null && $location_id !== '';
+        }));
+    }
+
+    /**
+     * One query per stock report total, each grouped by variation and location and keyed by column name.
+     *
+     * @param  array|null  $variation_ids  limits the totals to these variations
+     * @return \Illuminate\Database\Query\Builder[]
+     */
+    private function stockReportAggregateQueries($business_id, $filters, $variation_ids = null)
+    {
+        $aggregate_location_ids = $this->stockReportLocationIds($filters);
+        if (empty($aggregate_location_ids)) {
+            $permitted_locations = auth()->user()->permitted_locations();
+            $aggregate_location_ids = $permitted_locations != 'all' ? $permitted_locations : [];
+        }
+
+        $totals = function ($lines_table, $expression, $column) use ($business_id, $aggregate_location_ids, $variation_ids) {
+            if ($variation_ids === null) {
+                $query = DB::table('transactions')
+                    ->join($lines_table.' as stock_line', 'transactions.id', '=', 'stock_line.transaction_id');
+            } else {
+                // Start from the few requested variations; left to itself MySQL may scan every transaction first
+                $query = DB::query()
+                    ->fromRaw("{$lines_table} as stock_line STRAIGHT_JOIN transactions ON transactions.id = stock_line.transaction_id")
+                    ->whereIn('stock_line.variation_id', $variation_ids);
+            }
+
+            return $query
+                ->where('transactions.business_id', $business_id)
+                ->when(! empty($aggregate_location_ids), function ($query) use ($aggregate_location_ids) {
+                    $query->whereIn('transactions.location_id', $aggregate_location_ids);
+                })
+                ->select('stock_line.variation_id', 'transactions.location_id', DB::raw("SUM($expression) as $column"))
+                ->groupBy('stock_line.variation_id', 'transactions.location_id');
+        };
+
+        $remaining = 'stock_line.quantity - ('.$this->get_pl_quantity_sum_string('stock_line').')';
+
+        $queries = [
+            'total_sold' => $totals('transaction_sell_lines', 'stock_line.quantity - stock_line.quantity_returned', 'total_sold')
+                ->where('transactions.status', 'final')
+                ->where('transactions.type', 'sell'),
+            'total_transfered' => $totals('transaction_sell_lines', 'stock_line.quantity', 'total_transfered')
+                ->where('transactions.status', 'final')
+                ->where('transactions.type', 'sell_transfer'),
+            'total_adjusted' => $totals('stock_adjustment_lines', 'stock_line.quantity', 'total_adjusted')
+                ->where('transactions.type', 'stock_adjustment'),
+            'stock_price' => $totals('purchase_lines', "COALESCE($remaining, 0) * stock_line.purchase_price_inc_tax", 'stock_price')
+                ->where(function ($q) {
+                    $q->where('transactions.status', 'received')
+                        ->orWhere('transactions.type', 'purchase_return');
+                }),
+        ];
+
+        if (! empty($filters['show_manufacturing_data'])) {
+            $queries['total_mfg_stock'] = $totals('purchase_lines', $remaining, 'total_mfg_stock')
+                ->where('transactions.status', 'received')
+                ->where('transactions.type', 'production_purchase');
+        }
+
+        return $queries;
+    }
+
+    /**
+     * Fills STOCK_REPORT_AGGREGATES on rows fetched with getProductStockDetails(..., $with_aggregates = false).
+     *
+     * @param  \Illuminate\Support\Collection  $rows
+     * @return void
+     */
+    public function loadStockReportAggregates($rows, $business_id, $filters)
+    {
+        $variation_ids = $rows->pluck('variation_id')->unique()->values()->all();
+
+        foreach ($this->stockReportAggregateQueries($business_id, $filters, $variation_ids) as $column => $query) {
+            $totals = $query->get()
+                ->keyBy(fn ($total) => $total->variation_id.'-'.$total->location_id);
+
+            foreach ($rows as $row) {
+                $total = $totals->get($row->variation_id.'-'.$row->location_id);
+                $row->{$column} = $total->{$column} ?? 0;
+            }
         }
     }
 

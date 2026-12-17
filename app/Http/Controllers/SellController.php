@@ -7,6 +7,7 @@ use App\Business;
 use App\BusinessLocation;
 use App\Contact;
 use App\CustomerGroup;
+use App\DataTables\DeferredAggregateDataTable;
 use App\InvoiceScheme;
 use App\Media;
 use App\Product;
@@ -96,7 +97,12 @@ class SellController extends Controller
 
             $sale_type = ! empty(request()->input('sale_type')) ? request()->input('sale_type') : 'sell';
 
-            $sells = $this->transactionUtil->getListSells($business_id, $sale_type);
+            // Load the totals for the visible page only, unless the query itself needs them
+            $defer_totals = empty(request()->suspended)
+                && empty(request()->input('for_dashboard_sales_order'))
+                && DeferredAggregateDataTable::canDefer(request(), TransactionUtil::SELL_LIST_AGGREGATES);
+
+            $sells = $this->transactionUtil->getListSells($business_id, $sale_type, false, ! $defer_totals);
 
             // Apply all filters in a single reusable method
             $this->applySellListFilters($sells, $business_id, $sale_type, false);
@@ -144,7 +150,10 @@ class SellController extends Controller
                 return $count_query->distinct('transactions.id')->count('transactions.id');
             });
 
-            $sells->groupBy('transactions.id');
+            // Only the joined totals can repeat a sell; without them, sorting can follow an index
+            if (! $defer_totals) {
+                $sells->groupBy('transactions.id');
+            }
 
             if (! empty(request()->suspended)) {
                 $transaction_sub_type = request()->get('transaction_sub_type');
@@ -221,7 +230,12 @@ class SellController extends Controller
             // Expose shipment-only flag to table rendering
             $only_shipments = request()->only_shipments == 'true' ? true : false;
 
-            $datatable = Datatables::of($sells)
+            $datatable = new DeferredAggregateDataTable($sells);
+            if ($defer_totals) {
+                $datatable->loadAggregatesUsing([$this->transactionUtil, 'loadSellListAggregates']);
+            }
+
+            $datatable
                 ->addColumn(
                     'action',
                     function ($row) use ($only_shipments, $is_admin, $sale_type, $is_zatca) {

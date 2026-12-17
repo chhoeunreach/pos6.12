@@ -9,6 +9,7 @@ use App\Category;
 use App\Charts\CommonChart;
 use App\Contact;
 use App\CustomerGroup;
+use App\DataTables\DeferredAggregateDataTable;
 use App\ExpenseCategory;
 use App\Product;
 use App\PurchaseLine;
@@ -114,7 +115,8 @@ class ReportController extends Controller
             $user_id = request()->input('user_id') ?? null;
 
             $permitted_locations = auth()->user()->permitted_locations();
-            $cache_key = 'report_profit_loss_'.$business_id.'_'.($location_id ?? 'all').'_'.$start_date.'_'.$end_date.'_'.($user_id ?? 'all');
+            // Totals depend on the viewer's locations, so never share them between different permissions
+            $cache_key = 'report_profit_loss_'.$business_id.'_'.($location_id ?? 'all').'_'.$start_date.'_'.$end_date.'_'.($user_id ?? 'all').'_'.md5(json_encode($permitted_locations));
             $data = Cache::remember($cache_key, 300, function () use ($business_id, $location_id, $start_date, $end_date, $user_id, $permitted_locations) {
                 return $this->transactionUtil->getProfitLossDetails($business_id, $location_id, $start_date, $end_date, $user_id, $permitted_locations);
             });
@@ -388,7 +390,11 @@ class ReportController extends Controller
             //Return the details in ajax call
             $for = request()->input('for') == 'view_product' ? 'view_product' : 'datatables';
 
-            $products = $this->productUtil->getProductStockDetails($business_id, $filters, $for);
+            // Load the totals for the visible page only, unless the query itself needs them
+            $defer_totals = $for == 'datatables'
+                && DeferredAggregateDataTable::canDefer($request, ProductUtil::STOCK_REPORT_AGGREGATES);
+
+            $products = $this->productUtil->getProductStockDetails($business_id, $filters, $for, ! $defer_totals);
             //To show stock details on view product modal
             if ($for == 'view_product' && ! empty(request()->input('product_id'))) {
                 $product_stock_details = $products;
@@ -396,7 +402,14 @@ class ReportController extends Controller
                 return view('product.partials.product_stock_details')->with(compact('product_stock_details'));
             }
 
-            $datatable = Datatables::of($products)
+            $datatable = new DeferredAggregateDataTable($products);
+            if ($defer_totals) {
+                $datatable->loadAggregatesUsing(function ($rows) use ($business_id, $filters) {
+                    $this->productUtil->loadStockReportAggregates($rows, $business_id, $filters);
+                });
+            }
+
+            $datatable
                 ->editColumn('stock', function ($row) {
                     if ($row->enable_stock) {
                         $stock = $row->stock ? $row->stock : 0;
