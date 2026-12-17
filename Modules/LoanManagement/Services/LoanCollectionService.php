@@ -165,7 +165,7 @@ class LoanCollectionService
             'buckets' => LoanCollectionConstants::OVERDUE_BUCKETS,
             'skipLevels' => ['soft_skip' => 'Soft Skip', 'hard_skip' => 'Hard Skip'],
             'reports' => LoanCollectionConstants::REPORTS,
-            'locations' => $this->distinctOptions('business_location_id', 'Location #'),
+            'locations' => $this->locationNameOptions(),
             'collectors' => $this->distinctOptions('assigned_collector_id', 'Collector #'),
         ];
     }
@@ -724,6 +724,30 @@ class LoanCollectionService
             ->pluck($column)
             ->mapWithKeys(fn ($id) => [$id => $prefix.$id])
             ->all();
+    }
+
+    protected function locationNameOptions(): array
+    {
+        $options = $this->distinctOptions('business_location_id', 'Location #');
+
+        if ($options === [] || ! Schema::connection($this->connection)->hasTable('loan_business_locations')) {
+            return $options;
+        }
+
+        $names = DB::connection($this->connection)->table('loan_business_locations')
+            ->whereIn('id', array_keys($options))
+            ->pluck('name', 'id');
+
+        foreach ($options as $id => $label) {
+            $name = trim((string) ($names[$id] ?? ''));
+            if ($name !== '') {
+                $options[$id] = $name;
+            }
+        }
+
+        asort($options, SORT_NATURAL | SORT_FLAG_CASE);
+
+        return $options;
     }
 
     protected function collectionAmountToday(): float
