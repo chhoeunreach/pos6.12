@@ -393,6 +393,9 @@
     }
     .lm-badge-success { background: #dcfce7; color: #15803d; border: 1px solid #bbf7d0; }
     .lm-badge-warning { background: #fef3c7; color: #b45309; border: 1px solid #fde68a; }
+    .lm-badge-danger { background: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; }
+    tr.lm-row-loan-deleted > td { background: #fff7f7; }
+    .lm-pay-deleted-note { margin: -4px 0 12px; padding: 8px 12px; border-radius: 8px; background: #fff7ed; border: 1px solid #fed7aa; color: #9a3412; font-size: 12px; }
     .lm-badge-info { background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd; }
     .lm-badge-gray { background: #f1f5f9; color: #475569; border: 1px solid #e2e8f0; }
 
@@ -577,6 +580,15 @@
                     </div>
                 </div>
             </div>
+            @if(($summary['deleted_loan_count'] ?? 0) > 0)
+                <div class="lm-pay-deleted-note">
+                    <i class="fa fa-info-circle"></i>
+                    {{ $lmText(
+                        number_format((int) $summary['deleted_loan_count']).' payment(s) of deleted contracts ($'.number_format((float) $summary['deleted_loan_amount'], 2).') are shown in the list, marked "Contract deleted", but are not counted in the totals above.',
+                        'ការបង់ '.number_format((int) $summary['deleted_loan_count']).' ($'.number_format((float) $summary['deleted_loan_amount'], 2).') របស់កិច្ចសន្យាដែលបានលុប បង្ហាញក្នុងបញ្ជីដោយមានស្លាក «កិច្ចសន្យាត្រូវបានលុប» ប៉ុន្តែមិនរាប់បញ្ចូលក្នុងសរុបខាងលើទេ។'
+                    ) }}
+                </div>
+            @endif
         @endif
 
         <!-- =========================================================

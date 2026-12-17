@@ -44,10 +44,18 @@ class LoanPaymentController extends Controller
         $filters['date_to'] = $dateTo;
         $filters['date_range'] = $dateRange;
 
-        $query = $this->basePaymentQuery();
+        // The payments list shows every payment, including those whose contract was deleted.
+        $query = $this->basePaymentQuery(true);
         $this->applyFilters($query, $filters);
 
+        // Totals only count payments of contracts that still exist.
+        $hasLoanDeletedAt = $this->hasColumn('loans', 'deleted_at');
         $summaryQuery = clone $query;
+        if ($hasLoanDeletedAt) {
+            $summaryQuery->where(function ($sub) {
+                $sub->whereNull('l.deleted_at')->orWhereNull('l.id');
+            });
+        }
         if (empty($filters['status']) && $this->hasColumn('loan_payments', 'status')) {
             $summaryQuery->whereRaw('LOWER(COALESCE(p.status, "")) NOT IN ("cancelled", "canceled", "failed", "void", "deleted", "rejected")');
         }
@@ -61,7 +69,17 @@ class LoanPaymentController extends Controller
             'loan_count' => $this->hasColumn('loan_payments', 'payment_type') ? (int) (clone $summaryQuery)->where('p.payment_type', 'loan')->count() : 0,
             'monthly_count' => $this->hasColumn('loan_payments', 'payment_type') ? (int) (clone $summaryQuery)->where('p.payment_type', 'monthly')->count() : (int) (clone $summaryQuery)->count(),
             'payoff_count' => $this->hasColumn('loan_payments', 'payment_type') ? (int) (clone $summaryQuery)->where('p.payment_type', 'payoff')->count() : 0,
+            'deleted_loan_count' => 0,
+            'deleted_loan_amount' => 0.0,
         ];
+        if ($hasLoanDeletedAt) {
+            $deletedLoanQuery = (clone $query)->whereNotNull('l.deleted_at');
+            if (empty($filters['status']) && $this->hasColumn('loan_payments', 'status')) {
+                $deletedLoanQuery->whereRaw('LOWER(COALESCE(p.status, "")) NOT IN ("cancelled", "canceled", "failed", "void", "deleted", "rejected")');
+            }
+            $summary['deleted_loan_count'] = (int) (clone $deletedLoanQuery)->count();
+            $summary['deleted_loan_amount'] = (float) (clone $deletedLoanQuery)->sum(DB::raw($amountExpr));
+        }
 
         $perPage = (int) $request->input('per_page', 100);
         if ($perPage <= 0 || $perPage > 1000) {
@@ -282,6 +300,7 @@ class LoanPaymentController extends Controller
         ]);
 
         $loan = DB::connection($this->connection)->table('loans')->where('id', $row->loan_id)->first();
+        abort_if(! empty($loan->deleted_at), 422, 'This payment belongs to a deleted contract and cannot be edited.');
         $paymentTypes = $this->paymentMethodOptions($loan);
         $newAmount = round((float) $payload['amount'], 2);
         $details = $payload['payment_details'] ?? [[
@@ -430,6 +449,7 @@ class LoanPaymentController extends Controller
             abort_if(! $row, 404);
 
             $loan = $connection->table('loans')->where('id', $row->loan_id)->lockForUpdate()->first();
+            abort_if(! empty($loan->deleted_at), 422, 'This payment belongs to a deleted contract and cannot be deleted.');
             abort_if(
                 in_array(strtolower((string) ($loan->status ?? '')), ['written_off', 'cancelled'], true),
                 422,
@@ -502,7 +522,7 @@ class LoanPaymentController extends Controller
             ->with('status', ['success' => 1, 'msg' => 'Payment deleted successfully.']);
     }
 
-    protected function basePaymentQuery()
+    protected function basePaymentQuery(bool $includeDeletedLoans = false)
     {
         $dateColumn = $this->paymentDateColumn();
         $amountColumn = $this->paymentAmountColumn();
@@ -526,7 +546,7 @@ class LoanPaymentController extends Controller
         $query = DB::connection($this->connection)->table('loan_payments as p')
             ->leftJoin('loans as l', 'l.id', '=', 'p.loan_id')
             ->when($this->hasColumn('loan_payments', 'deleted_at'), fn ($q) => $q->whereNull('p.deleted_at'))
-            ->when($this->hasColumn('loans', 'deleted_at'), fn ($q) => $q->where(function ($sub) {
+            ->when(! $includeDeletedLoans && $this->hasColumn('loans', 'deleted_at'), fn ($q) => $q->where(function ($sub) {
                 $sub->whereNull('l.deleted_at')->orWhereNull('l.id');
             }))
             ->selectRaw("
@@ -551,7 +571,8 @@ class LoanPaymentController extends Controller
                 {$customerPhoneExpression} as customer_phone,
                 {$locationNameExpression} as location_name_snapshot,
                 {$businessLocationExpression} as business_location_id,
-                {$mainLocationExpression} as main_location_id
+                {$mainLocationExpression} as main_location_id,
+                ".($this->hasColumn('loans', 'deleted_at') ? 'l.deleted_at' : 'NULL')." as loan_deleted_at
             ");
 
         return $query;

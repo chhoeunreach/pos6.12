@@ -45,10 +45,12 @@
 
                             return [$cls, $icon];
                         };
+                        $loanDeleted = ! empty($payment->loan_deleted_at);
                         $methodParts = is_array($payment->payment_method_parts ?? null) ? $payment->payment_method_parts : [];
                         [$methodClass, $methodIcon] = $methodStyleFor((string) ($payment->payment_method_raw ?? $payment->payment_method ?? 'cash'));
                     @endphp
-                    <tr>
+                    
+                    <tr @if($loanDeleted) class="lm-row-loan-deleted" @endif>
                         <td>
                             <a href="{{ route('loan-management.payments.show', $payment->id) }}"
                                class="js-payment-modal"
@@ -65,7 +67,13 @@
                         @endphp
                         <td data-order="{{ $paidSortKey }}">{{ $paidDateDisplay }}</td>
                         <td>
-                            @if(Route::has('loan-management.loans.view') && ! empty($payment->loan_id))
+                            @if($loanDeleted)
+                                <span style="font-weight: 600; color: #64748b; text-decoration: line-through;">{{ $payment->loan_number ?? ('#'.$payment->loan_id) }}</span>
+                                <span class="lm-badge lm-badge-danger" style="display: block; margin-top: 2px; font-size: 10px; width: fit-content;"
+                                      title="{{ $lmText('Not counted in the totals above', 'មិនរាប់បញ្ចូលក្នុងសរុបខាងលើ') }}">
+                                    <i class="fa fa-trash"></i> {{ $lmText('Contract deleted', 'កិច្ចសន្យាត្រូវបានលុប') }}
+                                </span>
+                            @elseif(Route::has('loan-management.loans.view') && ! empty($payment->loan_id))
                                 <a href="{{ route('loan-management.loans.view', $payment->loan_id) }}" target="_blank" style="font-weight: 600; color: #0f172a;">
                                     {{ $payment->loan_number ?? ('#'.$payment->loan_id) }}
                                 </a>
@@ -118,7 +126,7 @@
                                title="{{ $lmText('View Receipt', 'មើល') }}">
                                 <i class="fa fa-eye"></i>
                             </a>
-                            @if(\Modules\LoanManagement\Helpers\LoanMenuHelper::loanUserCan('loan_management.payment|loan_management.payments.create|loan_management.edit'))
+                            @if(! $loanDeleted && \Modules\LoanManagement\Helpers\LoanMenuHelper::loanUserCan('loan_management.payment|loan_management.payments.create|loan_management.edit'))
                                 <a href="{{ route('loan-management.payments.edit', $payment->id) }}"
                                    class="lm-btn-tbl lm-btn-tbl-edit js-payment-modal"
                                    data-title="{{ $lmText('Edit Payment', 'កែប្រែការទូទាត់') }} #{{ $payment->receipt_number ?? $payment->id }}"
