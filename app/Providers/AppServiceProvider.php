@@ -90,6 +90,16 @@ class AppServiceProvider extends ServiceProvider
             ['layouts.*'],
             function ($view) {
                 if (isAppInstalled()) {
+                    // This composer fires for every layout partial, so build the data once
+                    // per request. Module scripts depend on permissions, hence the user key.
+                    $attributes = request()->attributes;
+                    $memo_key = '_layout_module_data_'.(Auth::id() ?? 'guest');
+                    if ($attributes->has($memo_key)) {
+                        $view->with($attributes->get($memo_key));
+
+                        return;
+                    }
+
                     $keys = ['additional_js', 'additional_css'];
                     $__system_settings = System::getProperties($keys, true);
 
@@ -121,9 +131,13 @@ class AppServiceProvider extends ServiceProvider
                         }
                     }
 
-                    $view->with('__additional_views', $additional_views);
-                    $view->with('__additional_html', $additional_html);
-                    $view->with('__system_settings', $__system_settings);
+                    $layout_data = [
+                        '__additional_views' => $additional_views,
+                        '__additional_html' => $additional_html,
+                        '__system_settings' => $__system_settings,
+                    ];
+                    $attributes->set($memo_key, $layout_data);
+                    $view->with($layout_data);
                 }
             }
         );

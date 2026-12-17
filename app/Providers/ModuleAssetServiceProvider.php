@@ -22,7 +22,13 @@ class ModuleAssetServiceProvider extends ServiceProvider
                 return;
             }
             
-            $moduleAssets = $this->getModuleAssets();
+            // This composer fires for every partial, so resolve the assets once per request
+            $attributes = request()->attributes;
+            if (! $attributes->has('_module_assets')) {
+                $attributes->set('_module_assets', $this->getModuleAssets());
+            }
+
+            $moduleAssets = $attributes->get('_module_assets');
             $view->with('moduleAssets', $moduleAssets);
         });
     }

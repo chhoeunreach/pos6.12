@@ -344,6 +344,9 @@ class SellPosController extends Controller
             ));
     }
 
+    /** @var \Illuminate\Support\Collection|null HR branch names, loaded once per request */
+    private $hrSellListBranches = null;
+
     private function getHrBranchGroupNames($location_id)
     {
         static $cache = [];
@@ -478,13 +481,16 @@ class SellPosController extends Controller
 
             $total = (clone $base)->count();
 
-            $reports = (clone $base);
-            if (!$showAll) {
-                $reports = $reports
-                    ->skip(($page - 1) * $per_page)
-                    ->take($per_page);
+            $reports = collect();
+            if ($total > 0) {
+                $reportsQuery = clone $base;
+                if (!$showAll) {
+                    $reportsQuery
+                        ->skip(($page - 1) * $per_page)
+                        ->take($per_page);
+                }
+                $reports = $reportsQuery->get();
             }
-            $reports = $reports->get();
 
             $has_more = $showAll ? false : (($page * $per_page) < $total);
 
@@ -714,19 +720,31 @@ class SellPosController extends Controller
 
     public function getHrSellListBranches()
     {
+        // The POS screen needs this list once per unmapped location, so load it once per request.
+        if ($this->hrSellListBranches !== null) {
+            return $this->hrSellListBranches;
+        }
+
         try {
-            return DB::connection('hr')
+            // Trim in PHP: DISTINCT on the bare column can be answered from an index.
+            $this->hrSellListBranches = DB::connection('hr')
                 ->table('sell_out_reports')
-                ->selectRaw('DISTINCT TRIM(branch_name) as branch_name')
+                ->select('branch_name')
+                ->distinct()
                 ->whereNotNull('branch_name')
                 ->where('branch_name', '!=', '')
                 ->orderBy('branch_name')
-                ->get()
-                ->pluck('branch_name');
+                ->pluck('branch_name')
+                ->map(fn ($name) => trim((string) $name))
+                ->filter()
+                ->unique()
+                ->values();
         } catch (\Exception $e) {
             \Log::warning('Unable to load HR sell list branches: ' . $e->getMessage());
-            return collect();
+            $this->hrSellListBranches = collect();
         }
+
+        return $this->hrSellListBranches;
     }
 
     public function updateHrSellListServiceType(Request $request)

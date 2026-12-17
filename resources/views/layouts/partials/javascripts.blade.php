@@ -146,17 +146,19 @@
             isRTL: isRTL
         });
         $(document).on('click', function (e) {
-            $('[data-toggle="popover"]').popover();
+            // Initialise popovers added since the last click, then close the ones clicked away from.
+            // Keep this as a single handler: binding another inside it leaks one per click.
+            var $popovers = $('[data-toggle="popover"]').popover();
 
-            $(document).on('click', function (e) {
-                $('[data-toggle="popover"]').each(function () {
-                    // Check if the clicked element is the popover button or inside the popover
-                    if (!$(this).is(e.target) && $(this).has(e.target).length === 0 && $('.popover').has(e.target).length === 0) {
-                        $(this).popover('hide');
-                    }
-                });
+            if ($(e.target).closest('.popover').length) {
+                return;
+            }
+
+            $popovers.each(function () {
+                if (!$(this).is(e.target) && $(this).has(e.target).length === 0) {
+                    $(this).popover('hide');
+                }
             });
-            
         });
 
         $('.dt-buttons.btn-group').find('a.btn').removeClass('btn-default');
