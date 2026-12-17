@@ -44,10 +44,18 @@ class LoanPaymentController extends Controller
         $filters['date_to'] = $dateTo;
         $filters['date_range'] = $dateRange;
 
-        $query = $this->basePaymentQuery();
+        // The payments list shows every payment, including those whose contract was deleted.
+        $query = $this->basePaymentQuery(true);
         $this->applyFilters($query, $filters);
 
+        // Totals only count payments of contracts that still exist.
+        $hasLoanDeletedAt = $this->hasColumn('loans', 'deleted_at');
         $summaryQuery = clone $query;
+        if ($hasLoanDeletedAt) {
+            $summaryQuery->where(function ($sub) {
+                $sub->whereNull('l.deleted_at')->orWhereNull('l.id');
+            });
+        }
         if (empty($filters['status']) && $this->hasColumn('loan_payments', 'status')) {
             $summaryQuery->whereRaw('LOWER(COALESCE(p.status, "")) NOT IN ("cancelled", "canceled", "failed", "void", "deleted", "rejected")');
         }
@@ -61,11 +69,21 @@ class LoanPaymentController extends Controller
             'loan_count' => $this->hasColumn('loan_payments', 'payment_type') ? (int) (clone $summaryQuery)->where('p.payment_type', 'loan')->count() : 0,
             'monthly_count' => $this->hasColumn('loan_payments', 'payment_type') ? (int) (clone $summaryQuery)->where('p.payment_type', 'monthly')->count() : (int) (clone $summaryQuery)->count(),
             'payoff_count' => $this->hasColumn('loan_payments', 'payment_type') ? (int) (clone $summaryQuery)->where('p.payment_type', 'payoff')->count() : 0,
+            'deleted_loan_count' => 0,
+            'deleted_loan_amount' => 0.0,
         ];
+        if ($hasLoanDeletedAt) {
+            $deletedLoanQuery = (clone $query)->whereNotNull('l.deleted_at');
+            if (empty($filters['status']) && $this->hasColumn('loan_payments', 'status')) {
+                $deletedLoanQuery->whereRaw('LOWER(COALESCE(p.status, "")) NOT IN ("cancelled", "canceled", "failed", "void", "deleted", "rejected")');
+            }
+            $summary['deleted_loan_count'] = (int) (clone $deletedLoanQuery)->count();
+            $summary['deleted_loan_amount'] = (float) (clone $deletedLoanQuery)->sum(DB::raw($amountExpr));
+        }
 
-        $perPage = (int) $request->input('per_page', 250);
+        $perPage = (int) $request->input('per_page', 100);
         if ($perPage <= 0 || $perPage > 1000) {
-            $perPage = 250;
+            $perPage = 100;
         }
 
         $payments = $query
@@ -81,6 +99,21 @@ class LoanPaymentController extends Controller
             ->orderByDesc('p.id')
             ->paginate($perPage)
             ->appends($request->query());
+
+        $methods = $this->paymentMethodOptions();
+        $this->methodService()->enrichPaymentsWithMethods($payments->getCollection(), $this->connection, $methods);
+
+        // Infinite scroll on the payments list asks for the next page of rows only.
+        if ($request->boolean('rows_only')) {
+            return response()->json([
+                'success' => true,
+                'html' => view('loanmanagement::payments.partials.table_rows', ['payments' => $payments])->render(),
+                'count' => $payments->count(),
+                'page' => $payments->currentPage(),
+                'has_more' => $payments->hasMorePages(),
+                'total' => $payments->total(),
+            ]);
+        }
 
         $users = [];
         try {
@@ -103,9 +136,6 @@ class LoanPaymentController extends Controller
                     ->all();
             }
         } catch (\Throwable $e) {}
-
-        $methods = $this->paymentMethodOptions();
-        $this->methodService()->enrichPaymentsWithMethods($payments->getCollection(), $this->connection, $methods);
 
         return view('loanmanagement::payments.index', [
             'payments' => $payments,
@@ -270,6 +300,7 @@ class LoanPaymentController extends Controller
         ]);
 
         $loan = DB::connection($this->connection)->table('loans')->where('id', $row->loan_id)->first();
+        abort_if(! empty($loan->deleted_at), 422, 'This payment belongs to a deleted contract and cannot be edited.');
         $paymentTypes = $this->paymentMethodOptions($loan);
         $newAmount = round((float) $payload['amount'], 2);
         $details = $payload['payment_details'] ?? [[
@@ -296,10 +327,35 @@ class LoanPaymentController extends Controller
         $newScheduleId = ! empty($payload['schedule_id']) ? (int) $payload['schedule_id'] : null;
         $oldScheduleId = ! empty($row->schedule_id) ? (int) $row->schedule_id : null;
         $paidDate = $payload['paid_date'];
-        $paidAt = $paidDate.' '.now()->format('H:i:s');
+        // Keep the original time when the date did not change.
+        $oldPaidAt = (string) ($row->paid_at ?? '');
+        $paidAt = $oldPaidAt !== '' && substr($oldPaidAt, 0, 10) === substr((string) $paidDate, 0, 10)
+            ? $oldPaidAt
+            : $paidDate.' '.now()->format('H:i:s');
         $paymentTypeVal = trim((string) ($payload['payment_type'] ?? ($row->payment_type ?? 'monthly'))) ?: 'monthly';
 
-        DB::connection($this->connection)->transaction(function () use ($payment, $row, $payload, $details, $loan, $paymentTypes, $methodService, $methodName, $singleMethodKey, $newAmount, $oldAmount, $newScheduleId, $oldScheduleId, $paidDate, $paidAt, $paymentTypeVal) {
+        $oldType = strtolower(trim((string) ($row->payment_type ?? 'monthly'))) ?: 'monthly';
+        $newType = strtolower($paymentTypeVal);
+        $amountChanged = abs($newAmount - $oldAmount) > 0.005;
+        $typeChanged = $oldType !== $newType;
+        $scheduleChanged = $newScheduleId !== $oldScheduleId;
+        $closingTypes = ['payoff', 'pay_off', 'recovery'];
+
+        // A pay-off / settlement or write-off recovery rewrote the schedule and closed the loan:
+        // only its date, method, reference and note can be corrected here (same rule as delete).
+        if ((in_array($oldType, $closingTypes, true) || in_array($newType, $closingTypes, true))
+            && ($amountChanged || $typeChanged || $scheduleChanged)) {
+            throw ValidationException::withMessages([
+                'amount' => 'The amount, type or schedule of a pay-off, settlement or write-off recovery payment cannot be changed. Contact an administrator to correct it.',
+            ]);
+        }
+        if (in_array(strtolower((string) ($loan->status ?? '')), ['written_off', 'cancelled'], true) && ($amountChanged || $typeChanged || $scheduleChanged)) {
+            throw ValidationException::withMessages([
+                'amount' => 'Payments of a written-off or cancelled loan cannot change amount, type or schedule.',
+            ]);
+        }
+
+        DB::connection($this->connection)->transaction(function () use ($payment, $row, $payload, $details, $loan, $paymentTypes, $methodService, $methodName, $singleMethodKey, $newAmount, $oldAmount, $newScheduleId, $oldScheduleId, $paidDate, $paidAt, $paymentTypeVal, $oldType, $newType, $amountChanged, $typeChanged, $scheduleChanged) {
             DB::connection($this->connection)->table('loan_payments')->where('id', $payment)->update($this->safeColumns('loan_payments', [
                 'schedule_id' => $newScheduleId,
                 'payment_type' => $paymentTypeVal,
@@ -358,13 +414,8 @@ class LoanPaymentController extends Controller
                 DB::connection($this->connection)->table('loan_payment_details')->where('payment_id', $payment)->whereNotIn('id', $keptIds)->delete();
             }
 
-            if ($oldScheduleId && $oldScheduleId !== $newScheduleId) {
-                $this->adjustSchedulePayment($oldScheduleId, -$oldAmount, $paidAt);
-                if ($newScheduleId) {
-                    $this->adjustSchedulePayment($newScheduleId, $newAmount, $paidAt);
-                }
-            } elseif ($newScheduleId) {
-                $this->adjustSchedulePayment($newScheduleId, $newAmount - $oldAmount, $paidAt);
+            if ($amountChanged || $typeChanged || $scheduleChanged) {
+                $this->reapplyEditedPayment($payment, $row, $loan, $oldType, $newType, $oldAmount, $newAmount, $oldScheduleId, $newScheduleId, $paidAt);
             }
         });
 
@@ -398,6 +449,7 @@ class LoanPaymentController extends Controller
             abort_if(! $row, 404);
 
             $loan = $connection->table('loans')->where('id', $row->loan_id)->lockForUpdate()->first();
+            abort_if(! empty($loan->deleted_at), 422, 'This payment belongs to a deleted contract and cannot be deleted.');
             abort_if(
                 in_array(strtolower((string) ($loan->status ?? '')), ['written_off', 'cancelled'], true),
                 422,
@@ -417,36 +469,8 @@ class LoanPaymentController extends Controller
 
             $remaining = (float) ($row->total_paid_base ?? $row->total_paid ?? $row->amount ?? 0);
             $now = now();
-            if ($touchedSchedules && $schema->hasTable('loan_payment_schedules')) {
-                $scheduleQuery = $connection->table('loan_payment_schedules')->where('loan_id', $row->loan_id);
-                if ($schema->hasColumn('loan_payment_schedules', 'deleted_at')) {
-                    $scheduleQuery->whereNull('deleted_at');
-                }
-                if ($schema->hasColumn('loan_payment_schedules', 'due_date')) {
-                    $scheduleQuery->orderBy('due_date');
-                }
-                $schedules = $scheduleQuery->orderBy('id')->lockForUpdate()->get();
-                $start = empty($row->schedule_id) ? false : $schedules->search(
-                    fn ($schedule) => (int) $schedule->id === (int) $row->schedule_id
-                );
-
-                // Allocation filled schedules forward from the payment's first schedule; undo the same way,
-                // then fall back to earlier schedules (newest first) for anything left.
-                $order = $start === false
-                    ? $schedules->reverse()
-                    : $schedules->slice($start)->concat($schedules->slice(0, $start)->reverse());
-
-                foreach ($order as $schedule) {
-                    if ($remaining <= 0.005) {
-                        break;
-                    }
-
-                    $take = min($remaining, (float) ($schedule->paid_amount ?? $schedule->amount_paid ?? 0));
-                    if ($take > 0) {
-                        $this->adjustSchedulePayment((int) $schedule->id, -$take, $now->toDateTimeString());
-                        $remaining = round($remaining - $take, 2);
-                    }
-                }
+            if ($touchedSchedules) {
+                $this->reverseScheduleAllocation((int) $row->loan_id, $row->schedule_id ?? null, $remaining, $now->toDateTimeString());
             }
 
             $details = $schema->hasTable('loan_payment_details')
@@ -498,7 +522,7 @@ class LoanPaymentController extends Controller
             ->with('status', ['success' => 1, 'msg' => 'Payment deleted successfully.']);
     }
 
-    protected function basePaymentQuery()
+    protected function basePaymentQuery(bool $includeDeletedLoans = false)
     {
         $dateColumn = $this->paymentDateColumn();
         $amountColumn = $this->paymentAmountColumn();
@@ -522,7 +546,7 @@ class LoanPaymentController extends Controller
         $query = DB::connection($this->connection)->table('loan_payments as p')
             ->leftJoin('loans as l', 'l.id', '=', 'p.loan_id')
             ->when($this->hasColumn('loan_payments', 'deleted_at'), fn ($q) => $q->whereNull('p.deleted_at'))
-            ->when($this->hasColumn('loans', 'deleted_at'), fn ($q) => $q->where(function ($sub) {
+            ->when(! $includeDeletedLoans && $this->hasColumn('loans', 'deleted_at'), fn ($q) => $q->where(function ($sub) {
                 $sub->whereNull('l.deleted_at')->orWhereNull('l.id');
             }))
             ->selectRaw("
@@ -547,7 +571,8 @@ class LoanPaymentController extends Controller
                 {$customerPhoneExpression} as customer_phone,
                 {$locationNameExpression} as location_name_snapshot,
                 {$businessLocationExpression} as business_location_id,
-                {$mainLocationExpression} as main_location_id
+                {$mainLocationExpression} as main_location_id,
+                ".($this->hasColumn('loans', 'deleted_at') ? 'l.deleted_at' : 'NULL')." as loan_deleted_at
             ");
 
         return $query;
@@ -674,6 +699,144 @@ class LoanPaymentController extends Controller
             ->where('id', $payment)
             ->when($this->hasColumn('loan_payments', 'deleted_at'), fn ($q) => $q->whereNull('deleted_at'))
             ->first();
+    }
+
+    /**
+     * An edited payment changed amount, type or schedule: undo the old payment exactly as delete does,
+     * then apply the new amount exactly as a new payment is saved (spread over the open schedules,
+     * split into penalty / interest / principal). Runs inside the update transaction.
+     */
+    protected function reapplyEditedPayment(int $paymentId, object $row, ?object $loan, string $oldType, string $newType, float $oldAmount, float $newAmount, ?int $oldScheduleId, ?int $newScheduleId, string $paidAt): void
+    {
+        $connection = DB::connection($this->connection);
+        $loanId = (int) $row->loan_id;
+        $connection->table('loans')->where('id', $loanId)->lockForUpdate()->first();
+
+        // Deposits / down payments ('loan') never touch the schedule: they live in loans.down_payment.
+        $touchesSchedules = fn (string $type) => ! in_array($type, ['loan', 'payoff', 'pay_off', 'recovery'], true);
+        $hasDownPayment = $this->hasColumn('loans', 'down_payment');
+        $downPaymentChange = 0.0;
+
+        // 1. Undo the old payment.
+        if ($oldType === 'loan') {
+            $downPaymentChange -= $oldAmount;
+        } elseif ($touchesSchedules($oldType)) {
+            $this->reverseScheduleAllocation($loanId, $oldScheduleId, $oldAmount, $paidAt);
+        }
+
+        // 2. Apply the new payment.
+        $split = ['principal_paid' => 0.0, 'interest_paid' => 0.0, 'penalty_amount' => 0.0];
+        $scheduleId = $newScheduleId;
+        if ($newType === 'loan') {
+            $downPaymentChange += $newAmount;
+            $scheduleId = null;
+        } elseif ($touchesSchedules($newType)) {
+            $allocation = app(\Modules\LoanManagement\Services\LoanScheduleAllocationService::class)
+                ->allocatePaymentToSchedules($loanId, $newAmount, $paidAt, $newScheduleId);
+
+            $applied = round((float) ($allocation['applied_total'] ?? 0), 2);
+            if ($applied + 0.01 < $newAmount) {
+                throw ValidationException::withMessages([
+                    'amount' => 'The amount '.number_format($newAmount, 2).' is more than this installment still owes ('
+                        .number_format($applied, 2).' including this payment). Please check the amount.',
+                ]);
+            }
+
+            $split = [
+                'principal_paid' => (float) ($allocation['principal_paid'] ?? 0),
+                'interest_paid' => (float) ($allocation['interest_paid'] ?? 0),
+                'penalty_amount' => (float) ($allocation['penalty_amount'] ?? 0),
+            ];
+            $scheduleId = $allocation['first_schedule_id'] ?? $newScheduleId;
+        }
+
+        if ($hasDownPayment && abs($downPaymentChange) > 0.005) {
+            $current = (float) ($connection->table('loans')->where('id', $loanId)->value('down_payment') ?? 0);
+            $connection->table('loans')->where('id', $loanId)->update($this->safeColumns('loans', [
+                'down_payment' => max(0.0, round($current + $downPaymentChange, 2)),
+                'updated_at' => now(),
+            ]));
+        }
+
+        $connection->table('loan_payments')->where('id', $paymentId)->update($this->safeColumns('loan_payments', [
+            'schedule_id' => $scheduleId,
+            'principal_paid' => round($split['principal_paid'], 2),
+            'interest_paid' => round($split['interest_paid'], 2),
+            'penalty_amount' => round($split['penalty_amount'], 2),
+            'updated_at' => now(),
+        ]));
+
+        if (Schema::connection($this->connection)->hasTable('loan_activity_logs')) {
+            try {
+                $user = auth()->user();
+                $userName = trim(($user->first_name ?? '').' '.($user->last_name ?? ''));
+                $connection->table('loan_activity_logs')->insert($this->safeColumns('loan_activity_logs', [
+                    'user_id' => auth()->id(),
+                    'user_name_snapshot' => $userName ?: (($user->username ?? '') ?: 'System'),
+                    'action' => 'loan_payment_amount_corrected',
+                    'method' => 'PUT',
+                    'route_name' => 'loan-management.payments.update',
+                    'source' => 'loan_payments',
+                    'subject_type' => 'loan_payment',
+                    'subject_id' => $paymentId,
+                    'response_status' => 200,
+                    'ip_address' => request()->ip(),
+                    'request_payload_json' => json_encode([
+                        'loan_id' => $loanId,
+                        'old' => ['type' => $oldType, 'amount' => $oldAmount, 'schedule_id' => $oldScheduleId],
+                        'new' => ['type' => $newType, 'amount' => $newAmount, 'schedule_id' => $scheduleId] + $split,
+                    ]),
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]));
+            } catch (\Throwable $e) {
+                // The audit line is best effort; the payment correction itself is what matters.
+            }
+        }
+    }
+
+    /**
+     * Take $amount back off the loan's schedules, the way a payment was spread when it was saved:
+     * forward from its first schedule, then earlier schedules (newest first) for anything left.
+     * Returns the amount that could not be taken back (0 when everything was undone).
+     */
+    protected function reverseScheduleAllocation(int $loanId, $firstScheduleId, float $amount, string $at): float
+    {
+        $remaining = round($amount, 2);
+        $schema = Schema::connection($this->connection);
+        if ($remaining <= 0 || ! $schema->hasTable('loan_payment_schedules')) {
+            return max(0.0, $remaining);
+        }
+
+        $scheduleQuery = DB::connection($this->connection)->table('loan_payment_schedules')->where('loan_id', $loanId);
+        if ($schema->hasColumn('loan_payment_schedules', 'deleted_at')) {
+            $scheduleQuery->whereNull('deleted_at');
+        }
+        if ($schema->hasColumn('loan_payment_schedules', 'due_date')) {
+            $scheduleQuery->orderBy('due_date');
+        }
+        $schedules = $scheduleQuery->orderBy('id')->lockForUpdate()->get()->values();
+        $start = empty($firstScheduleId) ? false : $schedules->search(
+            fn ($schedule) => (int) $schedule->id === (int) $firstScheduleId
+        );
+
+        $order = $start === false
+            ? $schedules->reverse()
+            : $schedules->slice($start)->concat($schedules->slice(0, $start)->reverse());
+
+        foreach ($order as $schedule) {
+            if ($remaining <= 0.005) {
+                break;
+            }
+
+            $take = min($remaining, (float) ($schedule->paid_amount ?? $schedule->amount_paid ?? 0));
+            if ($take > 0) {
+                $this->adjustSchedulePayment((int) $schedule->id, -$take, $at);
+                $remaining = round($remaining - $take, 2);
+            }
+        }
+
+        return max(0.0, $remaining);
     }
 
     protected function adjustSchedulePayment(int $scheduleId, float $diff, string $paidAt): void

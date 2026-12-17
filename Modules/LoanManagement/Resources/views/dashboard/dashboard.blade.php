@@ -492,12 +492,17 @@
                 </div>
             </div>
             <div class="lm-dashboard-panel__body lm-table-wrap">
+                <style>
+                    #loanCollectorPerformanceTable .lm-collector-row { cursor: pointer; }
+                    #loanCollectorPerformanceTable .lm-collector-row:hover td { background: #eff6ff; }
+                    #loanCollectorPerformanceMobile .js-collector-detail { cursor: pointer; }
+                </style>
                 <table class="table table-striped table-bordered lm-dashboard-table" id="loanCollectorPerformanceTable">
                     <thead><tr><th>{{ $lmText('Collector', 'អ្នកប្រមូល') }}</th><th>{{ $lmText('Assigned Installments', 'រំលស់ដែលបានចាត់តាំង') }}</th><th class="text-right">{{ $lmText('Collected', 'ប្រមូលបាន') }}</th><th>{{ $lmText('Visits', 'ចំនួនចុះជួប') }}</th></tr></thead>
                     <tbody data-loan-table="collector_performance">
                     @forelse(($collectorPerformance ?? []) as $row)
-                        <tr>
-                            <td><span class="lm-row-title">{{ $row['collector'] ?? '-' }}</span></td>
+                        <tr class="js-collector-detail lm-collector-row" role="button" tabindex="0" data-collector="{{ $row['collector'] ?? '' }}" title="{{ $lmText('Click to view detail', 'ចុចដើម្បីមើលលម្អិត') }}">
+                            <td><a href="#" class="lm-row-title">{{ $row['collector'] ?? '-' }}</a> <i class="fa fa-angle-right text-muted"></i></td>
                             <td>{{ (int)($row['assigned_loans'] ?? 0) }}</td>
                             <td class="text-right">{{ number_format((float)($row['collected_amount'] ?? 0), 2) }}</td>
                             <td>{{ (int)($row['visit_count'] ?? 0) }}</td>
@@ -509,7 +514,7 @@
                 </table>
                 <div class="lm-dashboard-mobile-list" id="loanCollectorPerformanceMobile">
                     @forelse(($collectorPerformance ?? []) as $row)
-                        <article class="lm-dashboard-mobile-card lm-dashboard-mobile-card--collector">
+                        <article class="lm-dashboard-mobile-card lm-dashboard-mobile-card--collector js-collector-detail" role="button" tabindex="0" data-collector="{{ $row['collector'] ?? '' }}">
                             <div class="lm-dashboard-mobile-card__header">
                                 <div>
                                     <span class="lm-dashboard-mobile-card__title">{{ $row['collector'] ?? '-' }}</span>
@@ -631,6 +636,7 @@
 
         var liveUrl = "{{ route('loan-management.dashboard.data', [], false) }}";
         var quickSearchUrl = "{{ route('loan-management.dashboard.quick-search', [], false) }}";
+        var collectorDetailUrl = "{{ route('loan-management.dashboard.collector-detail', [], false) }}";
         var refreshMs = 30000;
         var loading = false;
         var timer = null;
@@ -678,6 +684,9 @@
             telegramNotConnected: isKhmer ? 'មិនទាន់ភ្ជាប់ Telegram' : 'Telegram not connected',
             connectTelegram: isKhmer ? 'ភ្ជាប់ Telegram' : 'Connect Telegram',
             installmentDetail: isKhmer ? 'ព័ត៌មានលម្អិតរំលស់' : 'Installment Detail',
+            clickToViewDetail: isKhmer ? 'ចុចដើម្បីមើលលម្អិត' : 'Click to view detail',
+            loadingDetail: isKhmer ? 'កំពុងផ្ទុក...' : 'Loading...',
+            unableLoadCollectorDetail: isKhmer ? 'មិនអាចផ្ទុកព័ត៌មានលម្អិតអ្នកប្រមូលប្រាក់បានទេ។' : 'Unable to load collector detail.',
             noOverdueCustomers: isKhmer ? 'មិនមានអតិថិជនហួសកំណត់។' : 'No overdue customers.',
             noOverdueMatch: isKhmer ? 'មិនមានអតិថិជនហួសកំណត់ត្រូវនឹងការស្វែងរករបស់អ្នកទេ។' : 'No overdue customers match your search.',
             typeToSearch: isKhmer ? 'វាយបញ្ចូលដើម្បីស្វែងរកការប្រមូលប្រាក់។' : 'Type to search for payment collection.',
@@ -1588,8 +1597,8 @@
             var html = '';
             var mobileHtml = '';
             (rows || []).forEach(function (row) {
-                html += '<tr><td><span class="lm-row-title">'+esc(row.collector)+'</span></td><td>'+intValue(row.assigned_loans)+'</td><td class="text-right">'+money(row.collected_amount)+'</td><td>'+intValue(row.visit_count)+'</td></tr>';
-                mobileHtml += '<article class="lm-dashboard-mobile-card lm-dashboard-mobile-card--collector">'
+                html += '<tr class="js-collector-detail lm-collector-row" role="button" tabindex="0" data-collector="' + esc(row.collector || '') + '" title="' + esc(i18n.clickToViewDetail) + '"><td><a href="#" class="lm-row-title">'+esc(row.collector)+'</a> <i class="fa fa-angle-right text-muted"></i></td><td>'+intValue(row.assigned_loans)+'</td><td class="text-right">'+money(row.collected_amount)+'</td><td>'+intValue(row.visit_count)+'</td></tr>';
+                mobileHtml += '<article class="lm-dashboard-mobile-card lm-dashboard-mobile-card--collector js-collector-detail" role="button" tabindex="0" data-collector="' + esc(row.collector || '') + '">'
                     + '<div class="lm-dashboard-mobile-card__header">'
                     + '<div><span class="lm-dashboard-mobile-card__title">' + esc(row.collector || '-') + '</span><span class="lm-dashboard-mobile-card__subtitle">' + intValue(row.assigned_loans) + ' ' + i18n.assignedLoansText + '</span></div>'
                     + '<span class="lm-dashboard-mobile-card__amount">' + money(row.collected_amount) + '</span>'
@@ -1967,6 +1976,50 @@
                 }
                 event.preventDefault();
                 openDashboardIframeModal($(this).data('title') || i18n.installmentDetail, $(this).data('url'));
+            });
+
+            // Collector Performance: click a collector to see their installments, payments and visits.
+            function openCollectorDetail(collector) {
+                var $modal = $('.view_modal');
+                if (!collector || !$modal.length) {
+                    return;
+                }
+
+                var params = new URLSearchParams(window.location.search);
+                params.delete('realtime');
+                params.set('collector', collector);
+
+                $modal.html(
+                    '<div class="modal-dialog modal-lg" role="document"><div class="modal-content"><div class="modal-body text-center" style="padding:40px 16px;">' +
+                    '<i class="fa fa-spinner fa-spin fa-2x" style="color:#2563eb;"></i><p style="margin-top:10px;color:#64748b;">' + esc(i18n.loadingDetail) + '</p>' +
+                    '</div></div></div>'
+                ).modal('show');
+
+                $.ajax({
+                    url: collectorDetailUrl + '?' + params.toString(),
+                    dataType: 'html',
+                    success: function (html) {
+                        $modal.html(html);
+                    },
+                    error: function () {
+                        $modal.html(
+                            '<div class="modal-dialog modal-lg" role="document"><div class="modal-content"><div class="modal-body">' +
+                            '<div class="alert alert-danger" style="margin-bottom:0;">' + esc(i18n.unableLoadCollectorDetail) + '</div>' +
+                            '</div><div class="modal-footer"><button type="button" class="btn btn-default" data-dismiss="modal">&times;</button></div></div></div>'
+                        );
+                    }
+                });
+            }
+            $(document).on('click', '.js-collector-detail', function (event) {
+                event.preventDefault();
+                openCollectorDetail(String($(this).data('collector') || ''));
+            });
+            $(document).on('keydown', '.js-collector-detail', function (event) {
+                if (event.key !== 'Enter' && event.key !== ' ') {
+                    return;
+                }
+                event.preventDefault();
+                openCollectorDetail(String($(this).data('collector') || ''));
             });
 
             // Closing Installment Detail: refresh dashboard blocks so they match any change made inside it.

@@ -61,6 +61,7 @@ Route::middleware(['web', 'auth', 'SetSessionData', 'language', 'timezone', 'Adm
             Route::get('/dashboard/main', [LoanDashboardController::class, 'index'])->name('loan-management.dashboard.index');
             Route::get('/dashboard/data', [LoanDashboardController::class, 'data'])->name('loan-management.dashboard.data');
             Route::get('/dashboard/quick-search', [LoanDashboardController::class, 'quickSearch'])->name('loan-management.dashboard.quick-search');
+            Route::get('/dashboard/collector-detail', [LoanDashboardController::class, 'collectorDetail'])->name('loan-management.dashboard.collector-detail');
         });
         Route::match(['get', 'post'], '/language', [SettingsController::class, 'switchLanguage'])->middleware('loan.permission:loan_management.view|loan_management.settings.view|loan_management.setting')->name('loan-management.language.switch');
 
@@ -134,6 +135,8 @@ Route::middleware(['web', 'auth', 'SetSessionData', 'language', 'timezone', 'Adm
             Route::put('/loans/{loan}', [LoanInstallmentListController::class, 'update'])->name('loan-management.loans.update');
             Route::post('/loans/{loan}/schedules/update-all', [LoanInstallmentListController::class, 'updateSchedulesFromEdit'])->name('loan-management.loans.schedules.update-all');
             Route::post('/loans/{loan}/schedules/refresh', [LoanInstallmentListController::class, 'refreshSchedules'])->name('loan-management.loans.schedules.refresh');
+            Route::get('/loans/{loan}/schedules/reallocate', [\Modules\LoanManagement\Http\Controllers\LoanPaymentReallocationController::class, 'preview'])->where('loan', '[0-9]+')->name('loan-management.loans.schedules.reallocate');
+            Route::post('/loans/{loan}/schedules/reallocate', [\Modules\LoanManagement\Http\Controllers\LoanPaymentReallocationController::class, 'apply'])->where('loan', '[0-9]+')->name('loan-management.loans.schedules.reallocate.apply');
             Route::get('/loans/{loan}/schedules/{schedule}/edit', [LoanInstallmentListController::class, 'editSchedule'])->where(['loan' => '[0-9]+', 'schedule' => '[0-9]+'])->name('loan-management.loans.schedules.edit');
             Route::post('/loans/{loan}/schedules/{schedule}', [LoanInstallmentListController::class, 'updateSchedule'])->where(['loan' => '[0-9]+', 'schedule' => '[0-9]+'])->name('loan-management.loans.schedules.update');
             Route::get('/loans/{loan}/items/create', [LoanInstallmentListController::class, 'createItem'])->name('loan-management.loans.items.create');
