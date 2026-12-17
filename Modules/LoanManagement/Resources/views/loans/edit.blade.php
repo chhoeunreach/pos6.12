@@ -314,14 +314,31 @@
     .wiz-item-header-main strong { font-size: 12px; color: #1e293b; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .wiz-item-header-main small { font-size: 10px; color: #64748b; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .wiz-item-line-total { font-weight: 800; color: #059669; font-size: 12px; margin-left: 8px; }
-    .wiz-item-body { padding: 8px 10px; background: #fff; }
+    .wiz-item-body { padding: 10px 12px; background: #fff; }
     .wiz-item-form-grid {
         display: grid;
         grid-template-columns: repeat(3, 1fr);
         gap: 6px;
     }
-    .wiz-item-field label { display: block; font-size: 9px; font-weight: 700; color: #64748b; margin-bottom: 2px; text-transform: uppercase; }
-    .wiz-item-field .lm-wiz-input { width: 100%; height: 28px; border: 1px solid #cbd5e1; border-radius: 5px; padding: 0 8px; font-size: 12px; }
+    .wiz-item-field label { display: block; font-size: 10px; font-weight: 700; color: #475569; margin-bottom: 3px; text-transform: uppercase; letter-spacing: 0.3px; }
+    .wiz-item-body { border-top: 1px solid #e2e8f0; }
+    .wiz-item-field .lm-wiz-input,
+    .wiz-item-body .wiz-item-photo-path {
+        display: block; width: 100%; height: 32px; padding: 0 10px;
+        background: #fff !important; color: #1e293b !important;
+        border: 1px solid #cbd5e1; border-radius: 6px;
+        font-size: 12px; font-weight: 500; color-scheme: light;
+        box-shadow: inset 0 1px 1px rgba(15, 23, 42, 0.03);
+        transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    .wiz-item-field .lm-wiz-input::placeholder { color: #94a3b8; font-weight: 400; }
+    .wiz-item-field .lm-wiz-input:hover { border-color: #94a3b8; }
+    .wiz-item-field .lm-wiz-input:focus {
+        outline: none; border-color: #3b82f6;
+        box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+    }
+    .wiz-item-field .wiz-item-photo-action { background: #f8fafc; border-color: #cbd5e1; color: #334155; }
+    .wiz-item-field .wiz-item-photo-action:hover { background: #eff6ff; border-color: #93c5fd; color: #1d4ed8; }
     .wiz-item-form-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
 
     /* Deposit / Payment Rows (Compact) */
