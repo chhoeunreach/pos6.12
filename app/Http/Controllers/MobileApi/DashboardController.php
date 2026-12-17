@@ -43,7 +43,7 @@ class DashboardController extends BaseController
             $business_id, $start_date, $end_date, $location_id, $user_id, $permitted_locations
         );
 
-        $total_sale = $sell_totals['final_total'] ?? 0;
+        $total_sale = (float) ($sell_totals['total_sell_inc_tax'] ?? 0);
         $total_sell_return_paid = $this->transactionUtil->getTotalSellReturnPaid(
             $business_id, $start_date, $end_date, $location_id
         );
@@ -65,7 +65,7 @@ class DashboardController extends BaseController
         $total_purchase = $this->transactionUtil->getPurchaseTotals(
             $business_id, $start_date, $end_date, $location_id, $user_id, $permitted_locations
         );
-        $total_purchase = $total_purchase['final_total'] ?? 0;
+        $total_purchase = (float) ($total_purchase['total_purchase_inc_tax'] ?? 0);
 
         $customer_payment = $this->transactionUtil->getTotalPaymentWithCommission(
             $business_id, $start_date, $end_date, $location_id, $user_id
@@ -171,6 +171,7 @@ class DashboardController extends BaseController
 
         return $this->success([
             'total_sale' => $total_sale,
+            'total_purchase' => $total_purchase,
             'actual_income' => $actual_income,
             'customer_payment' => $customer_payment,
             'collection_payment' => $collection_payment,

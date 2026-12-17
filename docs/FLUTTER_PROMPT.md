@@ -165,6 +165,7 @@ Endpoints that return lists use Laravel's LengthAwarePaginator. The paginator's 
 ```json
 {
   "total_sale": 0.00,
+  "total_purchase": 0.00,
   "actual_income": 0.00,
   "customer_payment": 0.00,
   "collection_payment": 0.00,
