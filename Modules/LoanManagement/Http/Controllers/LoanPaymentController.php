@@ -60,7 +60,9 @@ class LoanPaymentController extends Controller
             $summaryQuery->whereRaw('LOWER(COALESCE(p.status, "")) NOT IN ("cancelled", "canceled", "failed", "void", "deleted", "rejected")');
         }
         $amountExpr = $this->paymentAmountExpression();
-        $summary = [
+        $rowsOnly = $request->boolean('rows_only');
+        // The infinite-scroll / search requests only need rows, not the summary cards.
+        $summary = $rowsOnly ? [] : [
             'count' => (int) (clone $summaryQuery)->count(),
             'amount' => (float) (clone $summaryQuery)->sum(DB::raw($amountExpr)),
             'loan_amount' => $this->hasColumn('loan_payments', 'payment_type') ? (float) (clone $summaryQuery)->where('p.payment_type', 'loan')->sum(DB::raw($amountExpr)) : 0,
@@ -72,7 +74,7 @@ class LoanPaymentController extends Controller
             'deleted_loan_count' => 0,
             'deleted_loan_amount' => 0.0,
         ];
-        if ($hasLoanDeletedAt) {
+        if ($hasLoanDeletedAt && ! $rowsOnly) {
             $deletedLoanQuery = (clone $query)->whereNotNull('l.deleted_at');
             if (empty($filters['status']) && $this->hasColumn('loan_payments', 'status')) {
                 $deletedLoanQuery->whereRaw('LOWER(COALESCE(p.status, "")) NOT IN ("cancelled", "canceled", "failed", "void", "deleted", "rejected")');
@@ -104,7 +106,7 @@ class LoanPaymentController extends Controller
         $this->methodService()->enrichPaymentsWithMethods($payments->getCollection(), $this->connection, $methods);
 
         // Infinite scroll on the payments list asks for the next page of rows only.
-        if ($request->boolean('rows_only')) {
+        if ($rowsOnly) {
             return response()->json([
                 'success' => true,
                 'html' => view('loanmanagement::payments.partials.table_rows', ['payments' => $payments])->render(),
@@ -563,7 +565,7 @@ class LoanPaymentController extends Controller
                 {$currencyExpression} as currency,
                 {$methodColumn} as payment_method,
                 ".($this->hasColumn('loan_payments', 'status') ? 'p.status' : "'confirmed'")." as status,
-                ".($this->hasColumn('loan_payments', 'reference_number') ? 'p.reference_number' : 'NULL')." as reference_number,
+                {$this->paymentReferenceExpression()} as reference_number,
                 ".($this->hasColumn('loan_payments', 'note') ? 'p.note' : 'NULL')." as note,
                 ".($this->hasColumn('loan_payments', 'received_by_name_snapshot') ? 'p.received_by_name_snapshot' : ($this->hasColumn('loan_payments', 'collected_by_name_snapshot') ? 'p.collected_by_name_snapshot' : 'NULL'))." as received_by,
                 {$loanNumberExpression} as loan_number,
@@ -670,26 +672,101 @@ class LoanPaymentController extends Controller
             });
         }
         if (! empty($filters['search'])) {
-            $search = '%'.$filters['search'].'%';
-            $query->where(function ($q) use ($search) {
-                $hasCondition = false;
-                foreach ([
-                    ['loans', 'loan_number', 'l.loan_number'],
-                    ['loans', 'customer_name_snapshot', 'l.customer_name_snapshot'],
-                    ['loans', 'customer_phone_snapshot', 'l.customer_phone_snapshot'],
-                    ['loan_payments', 'receipt_number', 'p.receipt_number'],
-                    ['loan_payments', 'payment_ref_no', 'p.payment_ref_no'],
-                    ['loan_payments', 'reference_number', 'p.reference_number'],
-                ] as [$table, $column, $qualified]) {
-                    if (! $this->hasColumn($table, $column)) {
-                        continue;
-                    }
+            $this->applySearch($query, (string) $filters['search']);
+        }
+    }
 
-                    $hasCondition ? $q->orWhere($qualified, 'like', $search) : $q->where($qualified, 'like', $search);
-                    $hasCondition = true;
+    /**
+     * Search every field shown on the payments list (and a few more): each word must match some field.
+     */
+    protected function applySearch($query, string $term): void
+    {
+        $words = array_slice(array_values(array_filter(preg_split('/\s+/u', trim($term)) ?: [], 'strlen')), 0, 6);
+        if (empty($words)) {
+            return;
+        }
+
+        $columns = [];
+        foreach ([
+            'loan_payments' => [
+                'receipt_number', 'payment_ref_no', 'reference_number', 'reference_no', 'loan_number_snapshot',
+                'customer_name_snapshot', 'payment_method_snapshot', 'channel', 'payment_type', 'status', 'note',
+                'received_by_name_snapshot', 'collected_by_name_snapshot',
+            ],
+            'loans' => [
+                'loan_number', 'customer_name_snapshot', 'customer_phone_snapshot', 'invoice_no', 'invoice_number_snapshot',
+                'source_invoice_no', 'imei_snapshot', 'product_name_snapshot', 'business_location_name_snapshot',
+                'collector_name_snapshot', 'staff_name_snapshot',
+            ],
+        ] as $table => $names) {
+            $alias = $table === 'loans' ? 'l' : 'p';
+            foreach ($names as $column) {
+                if ($this->hasColumn($table, $column)) {
+                    $columns[] = $alias.'.'.$column;
+                }
+            }
+        }
+        $dateColumns = array_values(array_filter(
+            [$this->paymentDateColumn(), 'paid_at'],
+            fn ($column) => $this->hasColumn('loan_payments', $column)
+        ));
+        $amountColumn = $this->paymentAmountColumn();
+        $hasDetails = Schema::connection($this->connection)->hasTable('loan_payment_details');
+        $detailColumns = $hasDetails
+            ? array_values(array_filter(
+                ['payment_method_snapshot', 'reference_number', 'note'],
+                fn ($column) => Schema::connection($this->connection)->hasColumn('loan_payment_details', $column)
+            ))
+            : [];
+
+        foreach ($words as $word) {
+            $like = '%'.addcslashes($word, '%_\\').'%';
+            $digits = ltrim($word, '#');
+            $number = str_replace([',', '$', '៛'], '', $word);
+
+            $query->where(function ($q) use ($columns, $dateColumns, $amountColumn, $detailColumns, $like, $digits, $number) {
+                foreach ($columns as $column) {
+                    $q->orWhere($column, 'like', $like);
+                }
+                foreach ($dateColumns as $column) {
+                    $q->orWhereRaw("CAST(p.{$column} AS CHAR) LIKE ?", [$like]);
+                }
+                if (ctype_digit($digits)) {
+                    $q->orWhere('p.id', (int) $digits);
+                }
+                if (is_numeric($number)) {
+                    $q->orWhereRaw("ABS(p.{$amountColumn} - ?) < 0.005", [(float) $number]);
+                }
+                if (! empty($detailColumns)) {
+                    $q->orWhereExists(function ($sub) use ($detailColumns, $like) {
+                        $sub->selectRaw('1')
+                            ->from('loan_payment_details as pd')
+                            ->whereColumn('pd.payment_id', 'p.id')
+                            ->where(function ($inner) use ($detailColumns, $like) {
+                                foreach ($detailColumns as $column) {
+                                    $inner->orWhere('pd.'.$column, 'like', $like);
+                                }
+                            });
+                    });
                 }
             });
         }
+    }
+
+    protected function paymentReferenceExpression(): string
+    {
+        $candidates = [];
+        foreach (['reference_number', 'reference_no'] as $column) {
+            if ($this->hasColumn('loan_payments', $column)) {
+                $candidates[] = "NULLIF(p.{$column}, '')";
+            }
+        }
+        if (Schema::connection($this->connection)->hasTable('loan_payment_details')
+            && Schema::connection($this->connection)->hasColumn('loan_payment_details', 'reference_number')) {
+            $candidates[] = "(SELECT GROUP_CONCAT(DISTINCT NULLIF(pd.reference_number, '') SEPARATOR ', ') FROM loan_payment_details pd WHERE pd.payment_id = p.id)";
+        }
+
+        return empty($candidates) ? 'NULL' : 'COALESCE('.implode(', ', $candidates).')';
     }
 
     protected function paymentRow(int $payment)
