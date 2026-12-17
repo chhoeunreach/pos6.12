@@ -172,7 +172,9 @@
                 if (resp && resp.success) {
                     if (window.toastr) toastr.success(resp.message);
                     $('.modal').modal('hide');
-                    window.location.reload();
+                    if (!(window.lmLoanActionCompleted && window.lmLoanActionCompleted({{ (int) $loanRow->id }}))) {
+                        window.location.reload();
+                    }
                 } else {
                     alert(resp.message || 'Action failed');
                 }

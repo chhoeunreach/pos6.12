@@ -2333,6 +2333,9 @@
                     if (window.sessionStorage) sessionStorage.setItem('loan_edit_notice', msg);
                 } catch (e) {}
                 setTimeout(function () {
+                    if (window.lmLoanActionCompleted && window.lmLoanActionCompleted({{ (int) $loanRow->id }})) {
+                        return;
+                    }
                     window.location.reload();
                 }, 900);
             },

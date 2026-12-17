@@ -413,6 +413,10 @@ $(function() {
             success: function(res) {
                 if (window.toastr) toastr.success(res.message || 'Payment saved!');
                 $('#quickPayModal').modal('hide');
+                var quickPayLoanId = (res.data && res.data.loan_id) ? res.data.loan_id : {{ (int) ($loanRow->id ?? 0) }};
+                if (window.lmLoanActionCompleted && window.lmLoanActionCompleted(quickPayLoanId)) {
+                    return;
+                }
                 var $loanSections = $('.view_modal').find('#loanShowSections');
                 if ($loanSections.length && $loanSections.data('url')) {
                     window.jQuery.ajax({

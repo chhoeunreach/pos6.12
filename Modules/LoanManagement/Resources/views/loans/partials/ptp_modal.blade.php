@@ -75,7 +75,9 @@ $('#loanPtpForm').on('submit', function(e) {
                     alert(res.message);
                 }
                 form.closest('.modal').modal('hide');
-                if ($('#overdueTable').length && $.fn.DataTable && $.fn.DataTable.isDataTable('#overdueTable')) {
+                if (window.lmLoanActionCompleted && window.lmLoanActionCompleted({{ (int) $loanRow->id }})) {
+                    // Dashboard refreshes its own blocks; no page reload needed.
+                } else if ($('#overdueTable').length && $.fn.DataTable && $.fn.DataTable.isDataTable('#overdueTable')) {
                     $('#overdueTable').DataTable().ajax.reload(null, false);
                 } else if ($('#loan_list_table').length && $.fn.DataTable && $.fn.DataTable.isDataTable('#loan_list_table')) {
                     $('#loan_list_table').DataTable().ajax.reload(null, false);

@@ -153,8 +153,24 @@ $(function () {
                     toastr.success(res.message || 'Installment item updated successfully');
                 }
 
+                var itemRedirectUrl = (res.data && res.data.redirect_url) ? res.data.redirect_url : '';
+                if (window.lmLoanActionCompleted && window.lmLoanActionCompleted({{ (int) $loanRow->id }}, { reopenDetail: false })) {
+                    // Dashboard: refresh blocks and go back to the edit screen inside the modal (no page reload).
+                    if (itemRedirectUrl) {
+                        $.ajax({
+                            url: itemRedirectUrl,
+                            dataType: 'html',
+                            success: function (html) { $('.view_modal').html(html).modal('show'); },
+                            error: function () { $('.view_modal').modal('hide'); }
+                        });
+                    } else {
+                        $('.view_modal').modal('hide');
+                    }
+                    return;
+                }
+
                 $('.view_modal').modal('hide');
-                window.location.href = (res.data && res.data.redirect_url) ? res.data.redirect_url : window.location.href;
+                window.location.href = itemRedirectUrl || window.location.href;
             },
             error: function (xhr) {
                 if (xhr.status === 422 && xhr.responseJSON && xhr.responseJSON.errors) {

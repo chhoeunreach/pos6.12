@@ -853,10 +853,99 @@
                     '</div>' +
                 '</div>';
 
+            lastDetailModal = { title: title || i18n.installmentDetail, url: url, loanId: loanIdFromDetailUrl(url) };
+
             $('.view_modal')
                 .html(html)
                 .modal('show');
         }
+
+        var lastDetailModal = null;
+        var pendingDashboardRefresh = false;
+
+        function loanIdFromDetailUrl(url) {
+            var match = String(url || '').match(/\/loans\/(\d+)\/view/);
+            return match ? match[1] : '';
+        }
+
+        function detailUrlWithFreshStamp(url) {
+            var clean = String(url || '').replace(/([?&])_lm_ts=\d+(&|$)/, '$1').replace(/[?&]$/, '');
+            return clean + (clean.indexOf('?') === -1 ? '?' : '&') + '_lm_ts=' + Date.now();
+        }
+
+        // Refresh dashboard blocks right away (ignores the tab-hidden check used by the 30s timer).
+        function refreshDashboardBlocksNow(loanId) {
+            if (loading || document.hidden) {
+                pendingDashboardRefresh = true;
+            } else {
+                refreshLoanDashboard();
+            }
+
+            if (loanId && $('[data-loan-table="dashboard_quick_search"] tr[data-loan-id="' + loanId + '"]').length) {
+                refreshQuickSearchRow(loanId);
+            } else if ($.trim($('#loanDashboardQuickSearchInput').val() || '') !== '') {
+                runQuickSearch();
+            }
+        }
+
+        function showDetailModalAfterAction(detail) {
+            var $modal = $('.view_modal');
+            var open = function () {
+                openDashboardIframeModal(detail.title, detailUrlWithFreshStamp(detail.url));
+            };
+            var modalData = $modal.data('bs.modal');
+
+            if (modalData && modalData.isShown) {
+                open();
+            } else if ($modal.is(':visible')) {
+                $modal.one('hidden.bs.modal', function () {
+                    window.setTimeout(open, 0);
+                });
+            } else {
+                open();
+            }
+        }
+
+        /*
+         * Hook used by window.lmLoanActionCompleted (layouts/app.blade.php).
+         * - Action saved inside the Installment Detail iframe: reload only that iframe.
+         * - Action modal shown in the dashboard modal (opened from Installment Detail):
+         *   re-open the refreshed Installment Detail.
+         * Dashboard cards, tables and charts are always refreshed without a page reload.
+         */
+        window.lmDashboardLoanUpdated = function (loanId, options, sourceWindow) {
+            options = options || {};
+            loanId = loanId ? String(loanId) : '';
+
+            refreshDashboardBlocksNow(loanId);
+
+            if (sourceWindow && sourceWindow !== window) {
+                if (options.reloadSource !== false) {
+                    try { sourceWindow.location.reload(); } catch (e) {}
+                }
+                return;
+            }
+
+            if (options.reopenDetail === false) {
+                return;
+            }
+
+            // Let the action modal finish its own hide() call first.
+            window.setTimeout(function () {
+                var detail = lastDetailModal;
+                if (detail && (!loanId || !detail.loanId || String(detail.loanId) === loanId)) {
+                    showDetailModalAfterAction(detail);
+                    return;
+                }
+
+                lastDetailModal = null;
+                var $modal = $('.view_modal');
+                var modalData = $modal.data('bs.modal');
+                if (modalData && modalData.isShown) {
+                    $modal.modal('hide');
+                }
+            }, 0);
+        };
 
         function updateCards(cards) {
             $('[data-loan-card]').each(function () {
@@ -1218,7 +1307,7 @@
                         if (window.toastr) {
                             toastr.success(res.message || i18n.refreshSuccess);
                         }
-                        refreshQuickSearchRow($button.data('loan-id') || $button.closest('tr[data-loan-id]').data('loan-id'));
+                        refreshDashboardBlocksNow(String($button.data('loan-id') || $button.closest('tr[data-loan-id]').data('loan-id') || ''));
                     } else if (window.toastr) {
                         toastr.error((res && res.message) || i18n.refreshError);
                     }
@@ -1813,6 +1902,10 @@
                 .catch(function () {})
                 .finally(function () {
                     loading = false;
+                    if (pendingDashboardRefresh && !document.hidden) {
+                        pendingDashboardRefresh = false;
+                        refreshLoanDashboard();
+                    }
                 });
         }
 
@@ -1874,6 +1967,14 @@
                 }
                 event.preventDefault();
                 openDashboardIframeModal($(this).data('title') || i18n.installmentDetail, $(this).data('url'));
+            });
+
+            // Closing Installment Detail: refresh dashboard blocks so they match any change made inside it.
+            $(document).on('hidden.bs.modal', '.view_modal', function () {
+                if ($(this).find('.lm-dashboard-iframe-modal').length) {
+                    lastDetailModal = null;
+                    refreshDashboardBlocksNow('');
+                }
             });
 
             timer = window.setInterval(refreshLoanDashboard, refreshMs);

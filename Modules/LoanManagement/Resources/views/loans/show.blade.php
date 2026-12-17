@@ -811,6 +811,9 @@
                 success: function (res) {
                     if (res && res.success) {
                         replaceLoanSections(res.data && res.data.sections_html);
+                        if (window.lmLoanActionCompleted) {
+                            window.lmLoanActionCompleted({{ (int) $loanRow->id }}, { reloadSource: false, reopenDetail: false });
+                        }
                         if (window.toastr) {
                             window.toastr.success(res.message || '{{ $lmText("Payment schedule refreshed successfully.", "បានរៀបចំតារាងបង់ប្រាក់ឡើងវិញដោយជោគជ័យ។") }}');
                         }

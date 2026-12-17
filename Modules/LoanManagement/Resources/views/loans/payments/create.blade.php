@@ -461,6 +461,9 @@ $(function () {
                             success: function (html) { $loanSections.html(html); }
                         });
                     }
+                    if (window.lmLoanActionCompleted && window.lmLoanActionCompleted(invoiceCustomer.loanId)) {
+                        return;
+                    }
                     window.location.href = redirectUrl;
                 });
             },

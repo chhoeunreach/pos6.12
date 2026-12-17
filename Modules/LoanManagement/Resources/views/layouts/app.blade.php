@@ -471,6 +471,38 @@
             })(jQuery);
         </script>
     <script>
+        /*
+         * Called by loan action modals (payment, PTP, settlement, restructure, write-off,
+         * collection action, edit) after a successful save. When a page (the dashboard)
+         * registers window.lmDashboardLoanUpdated, it refreshes its own blocks instead of
+         * reloading the whole page. Returns false when nobody handled it, so the caller
+         * keeps its old reload/redirect behaviour.
+         */
+        window.lmLoanActionCompleted = function (loanId, options) {
+            var target = null;
+            if (typeof window.lmDashboardLoanUpdated === 'function') {
+                target = window;
+            } else {
+                try {
+                    if (window.parent && window.parent !== window && typeof window.parent.lmDashboardLoanUpdated === 'function') {
+                        target = window.parent;
+                    }
+                } catch (e) {}
+            }
+
+            if (!target) {
+                return false;
+            }
+
+            try {
+                target.lmDashboardLoanUpdated(loanId, options || {}, window);
+                return true;
+            } catch (e) {
+                return false;
+            }
+        };
+    </script>
+    <script>
         (function ($) {
             $(document).on('click', '.lm-btn-modal, .btn-modal', function (e) {
                 e.preventDefault();
