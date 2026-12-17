@@ -338,6 +338,14 @@
 
 @section('content_body')
 <div class="lm-detail-wrapper">
+    @if(! empty($loanRow->deleted_at))
+        <div style="margin-bottom: 10px; padding: 10px 14px; border-radius: 8px; background: #fee2e2; border: 1px solid #fecaca; color: #991b1b; font-weight: 600;">
+            <i class="fa fa-trash"></i>
+            {{ $lmText('This contract was deleted on', 'កិច្ចសន្យានេះត្រូវបានលុបនៅថ្ងៃ') }}
+            {{ \Carbon\Carbon::parse($loanRow->deleted_at)->format('Y-m-d H:i') }}.
+            {{ $lmText('It is shown for review only; do not record payments or actions on it.', 'បង្ហាញសម្រាប់ពិនិត្យប៉ុណ្ណោះ សូមកុំកត់ត្រាការបង់ ឬសកម្មភាពលើវា។') }}
+        </div>
+    @endif
     <!-- Enterprise Compact Header Strip -->
     <header class="lm-detail-header">
         <div class="lm-detail-header-left">

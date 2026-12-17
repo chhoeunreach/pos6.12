@@ -587,6 +587,9 @@
                         number_format((int) $summary['deleted_loan_count']).' payment(s) of deleted contracts ($'.number_format((float) $summary['deleted_loan_amount'], 2).') are shown in the list, marked "Contract deleted", but are not counted in the totals above.',
                         'ការបង់ '.number_format((int) $summary['deleted_loan_count']).' ($'.number_format((float) $summary['deleted_loan_amount'], 2).') របស់កិច្ចសន្យាដែលបានលុប បង្ហាញក្នុងបញ្ជីដោយមានស្លាក «កិច្ចសន្យាត្រូវបានលុប» ប៉ុន្តែមិនរាប់បញ្ចូលក្នុងសរុបខាងលើទេ។'
                     ) }}
+                    <a href="{{ route('loan-management.payments.index', array_merge(request()->except('page', 'contract_state'), ['contract_state' => 'deleted'])) }}" style="font-weight: 700; margin-left: 6px; white-space: nowrap;">
+                        {{ $lmText('View them', 'មើលការបង់ទាំងនេះ') }} <i class="fa fa-arrow-right"></i>
+                    </a>
                 </div>
             @endif
         @endif
@@ -681,6 +684,16 @@
                             @foreach($methods as $key => $label)
                                 <option value="{{ $key }}" {{ ($filters['method'] ?? '') == $key || ($filters['method'] ?? '') == $label ? 'selected' : '' }}>{{ $label }}</option>
                             @endforeach
+                        </select>
+                    </div>
+
+                    <!-- Row 3, Col 1: Contract state -->
+                    <div class="lm-pos-filter-field">
+                        <label>{{ $lmText('Contract:', 'កិច្ចសន្យា:') }}</label>
+                        <select name="contract_state" class="form-control" onchange="this.form.submit()">
+                            <option value="">{{ $lmText('All', 'ទាំងអស់') }}</option>
+                            <option value="active" {{ ($filters['contract_state'] ?? '') === 'active' ? 'selected' : '' }}>{{ $lmText('Existing contracts', 'កិច្ចសន្យាដែលមាន') }}</option>
+                            <option value="deleted" {{ ($filters['contract_state'] ?? '') === 'deleted' ? 'selected' : '' }}>{{ $lmText('Contract deleted', 'កិច្ចសន្យាត្រូវបានលុប') }}</option>
                         </select>
                     </div>
                 </div>

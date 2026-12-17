@@ -39,7 +39,11 @@ class LoanPaymentController extends Controller
             'status',
             'location_id',
             'user_id',
+            'contract_state',
         ]);
+        if (! in_array($filters['contract_state'] ?? '', ['active', 'deleted'], true)) {
+            $filters['contract_state'] = '';
+        }
         $filters['date_from'] = $dateFrom;
         $filters['date_to'] = $dateTo;
         $filters['date_range'] = $dateRange;
@@ -48,10 +52,10 @@ class LoanPaymentController extends Controller
         $query = $this->basePaymentQuery(true);
         $this->applyFilters($query, $filters);
 
-        // Totals only count payments of contracts that still exist.
+        // Totals only count payments of contracts that still exist, unless the deleted-contract filter is chosen.
         $hasLoanDeletedAt = $this->hasColumn('loans', 'deleted_at');
         $summaryQuery = clone $query;
-        if ($hasLoanDeletedAt) {
+        if ($hasLoanDeletedAt && $filters['contract_state'] === '') {
             $summaryQuery->where(function ($sub) {
                 $sub->whereNull('l.deleted_at')->orWhereNull('l.id');
             });
@@ -74,7 +78,7 @@ class LoanPaymentController extends Controller
             'deleted_loan_count' => 0,
             'deleted_loan_amount' => 0.0,
         ];
-        if ($hasLoanDeletedAt && ! $rowsOnly) {
+        if ($hasLoanDeletedAt && ! $rowsOnly && $filters['contract_state'] === '') {
             $deletedLoanQuery = (clone $query)->whereNotNull('l.deleted_at');
             if (empty($filters['status']) && $this->hasColumn('loan_payments', 'status')) {
                 $deletedLoanQuery->whereRaw('LOWER(COALESCE(p.status, "")) NOT IN ("cancelled", "canceled", "failed", "void", "deleted", "rejected")');
@@ -670,6 +674,13 @@ class LoanPaymentController extends Controller
                         : $q->where('l.main_location_id', $locationId);
                 }
             });
+        }
+        if (! empty($filters['contract_state']) && $this->hasColumn('loans', 'deleted_at')) {
+            $filters['contract_state'] === 'deleted'
+                ? $query->whereNotNull('l.deleted_at')
+                : $query->where(function ($sub) {
+                    $sub->whereNull('l.deleted_at')->orWhereNull('l.id');
+                });
         }
         if (! empty($filters['search'])) {
             $this->applySearch($query, (string) $filters['search']);
