@@ -40,7 +40,7 @@ class DashboardController extends BaseController
         $permitted_locations = $this->getPermittedLocations();
 
         $sell_totals = $this->transactionUtil->getSellTotals(
-            $business_id, $start_date, $end_date, $location_id, $user_id
+            $business_id, $start_date, $end_date, $location_id, $user_id, $permitted_locations
         );
 
         $total_sale = $sell_totals['final_total'] ?? 0;
@@ -57,12 +57,13 @@ class DashboardController extends BaseController
                 'end_date' => $end_date,
                 'created_by' => $user_id,
             ],
-            'total'
+            'total',
+            $permitted_locations
         );
         $expenses = $expense_report->total_expense ?? 0;
 
         $total_purchase = $this->transactionUtil->getPurchaseTotals(
-            $business_id, $start_date, $end_date, $location_id, $user_id
+            $business_id, $start_date, $end_date, $location_id, $user_id, $permitted_locations
         );
         $total_purchase = $total_purchase['final_total'] ?? 0;
 
@@ -98,7 +99,7 @@ class DashboardController extends BaseController
 
         if ($permitted_locations != 'all') {
             $low_stock_query->whereHas('product_locations', function ($q) use ($permitted_locations) {
-                $q->whereIn('location_id', $permitted_locations);
+                $q->whereIn('product_locations.location_id', $permitted_locations);
             });
         }
 

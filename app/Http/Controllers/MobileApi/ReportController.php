@@ -334,7 +334,7 @@ class ReportController extends BaseController
         }
 
         $profit_data = $this->transactionUtil->getProfitLossDetails(
-            $business_id, $location_id, $start_date, $end_date
+            $business_id, $location_id, $start_date, $end_date, null, $this->getPermittedLocations()
         );
 
         return $this->success($profit_data);

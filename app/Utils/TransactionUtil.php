@@ -3102,7 +3102,8 @@ class TransactionUtil extends Util
     public function getExpenseReport(
         $business_id,
         $filters = [],
-        $type = 'by_category'
+        $type = 'by_category',
+        $permitted_locations = null
     ) {
         $query = Transaction::leftjoin('expense_categories AS ec', 'transactions.expense_category_id', '=', 'ec.id')
                             ->where('transactions.business_id', $business_id)
@@ -3110,10 +3111,8 @@ class TransactionUtil extends Util
         // ->where('payment_status', 'paid');
 
 
-        if(!empty($permitted_locations)){
-            if ($permitted_locations != 'all') {
-                $query->whereIn('transactions.location_id', $permitted_locations);
-            }
+        if ($permitted_locations !== null && $permitted_locations != 'all') {
+            $query->whereIn('transactions.location_id', $permitted_locations);
         }
        
 
@@ -4320,10 +4319,8 @@ class TransactionUtil extends Util
         }
 
         //Check for permitted locations of a user
-        if(!empty($permitted_locations)) {
-            if ($permitted_locations != 'all') {
-                $query->whereIn('purchase.location_id', $permitted_locations);
-            }
+        if ($permitted_locations !== null && $permitted_locations != 'all') {
+            $query->whereIn('purchase.location_id', $permitted_locations);
         }
 
         if (! empty($location_id)) {
@@ -5139,10 +5136,8 @@ class TransactionUtil extends Util
             $this->whereDateRange($query, 'sale.transaction_date', $start_date, $end_date);
         }
 
-        if(!empty($permitted_locations)) {
-            if ($permitted_locations != 'all') {
-                $query->whereIn('sale.location_id', $permitted_locations);
-            }
+        if ($permitted_locations !== null && $permitted_locations != 'all') {
+            $query->whereIn('sale.location_id', $permitted_locations);
         }
 
         //Filter by the location
@@ -6182,7 +6177,7 @@ class TransactionUtil extends Util
             );
 
         // Check for permitted locations
-        if (!empty($permitted_locations) && $permitted_locations != 'all') {
+        if ($permitted_locations !== null && $permitted_locations != 'all') {
             $query->whereIn('transactions.location_id', $permitted_locations);
         }
 
@@ -6407,6 +6402,9 @@ class TransactionUtil extends Util
         $sales_by_subtype = Transaction::where('business_id', $business_id)
             ->where('type', 'sell')
             ->where('status', 'final');
+        if ($permitted_locations !== null && $permitted_locations != 'all') {
+            $sales_by_subtype->whereIn('location_id', $permitted_locations);
+        }
         if (! empty($start_date) && ! empty($end_date)) {
             if ($start_date == $end_date) {
                 $sales_by_subtype->whereDate('transaction_date', $end_date);
@@ -7343,10 +7341,8 @@ class TransactionUtil extends Util
                 DB::raw("SUM(IF(pay_method='custom_pay_7', IF(transaction_type='sell', amount, 0), 0)) as total_custom_pay_7")
             )->groupBy('cash_registers.id');
 
-        if(!empty($permitted_locations)){
-            if ($permitted_locations != 'all') {
-                $registers->whereIn('cash_registers.location_id', $permitted_locations);
-            }
+        if ($permitted_locations !== null && $permitted_locations != 'all') {
+            $registers->whereIn('cash_registers.location_id', $permitted_locations);
         }
 
         if (! empty(request()->input('user_id'))) {

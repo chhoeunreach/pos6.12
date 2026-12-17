@@ -77,9 +77,9 @@ class ReportController extends Controller
 
         $permitted_locations = auth()->user()->permitted_locations();
 
-        $opening_stock_by_sp = $this->transactionUtil->getOpeningClosingStock($business_id, $day_before_start_date, $location_id, true, true, $permitted_locations);
+        $opening_stock_by_sp = $this->transactionUtil->getOpeningClosingStock($business_id, $day_before_start_date, $location_id, true, true, [], $permitted_locations);
 
-        $closing_stock_by_sp = $this->transactionUtil->getOpeningClosingStock($business_id, $end_date, $location_id, false, true, $permitted_locations);
+        $closing_stock_by_sp = $this->transactionUtil->getOpeningClosingStock($business_id, $end_date, $location_id, false, true, [], $permitted_locations);
 
         return [
             'opening_stock_by_sp' => $opening_stock_by_sp,
@@ -1111,7 +1111,7 @@ class ReportController extends Controller
             $filters['end_date'] = \Carbon::now()->endOfMonth()->format('Y-m-d');
         }
 
-        $expenses = $this->transactionUtil->getExpenseReport($business_id, $filters);
+        $expenses = $this->transactionUtil->getExpenseReport($business_id, $filters, 'by_category', auth()->user()->permitted_locations());
 
         $values = [];
         $labels = [];
@@ -1318,7 +1318,7 @@ class ReportController extends Controller
 
             $filters = $request->only(['expense_for', 'location_id', 'start_date', 'end_date']);
 
-            $total_expense = $this->transactionUtil->getExpenseReport($business_id, $filters, 'total');
+            $total_expense = $this->transactionUtil->getExpenseReport($business_id, $filters, 'total', auth()->user()->permitted_locations());
 
             return $total_expense;
         }
@@ -1345,7 +1345,9 @@ class ReportController extends Controller
             $location_id = $request->get('location_id');
             $created_by = $request->get('created_by');
 
-            $sell_details = $this->transactionUtil->getSellTotals($business_id, $start_date, $end_date, $location_id, $created_by);
+            $permitted_locations = auth()->user()->permitted_locations();
+
+            $sell_details = $this->transactionUtil->getSellTotals($business_id, $start_date, $end_date, $location_id, $created_by, $permitted_locations);
 
             //Get Sell Return details
             $transaction_types = [
@@ -1357,7 +1359,8 @@ class ReportController extends Controller
                 $start_date,
                 $end_date,
                 $location_id,
-                $created_by
+                $created_by,
+                $permitted_locations
             );
 
             $total_sell_return = ! empty($sell_return_details['total_sell_return_exc_tax']) ? $sell_return_details['total_sell_return_exc_tax'] : 0;

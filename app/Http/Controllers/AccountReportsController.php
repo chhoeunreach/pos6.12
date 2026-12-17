@@ -44,17 +44,23 @@ class AccountReportsController extends Controller
             $end_date = ! empty(request()->input('end_date')) ? $this->transactionUtil->uf_date(request()->input('end_date')) : \Carbon::now()->format('Y-m-d');
             $location_id = ! empty(request()->input('location_id')) ? request()->input('location_id') : null;
 
+            $permitted_locations = auth()->user()->permitted_locations();
+
             $purchase_details = $this->transactionUtil->getPurchaseTotals(
                 $business_id,
                 null,
                 $end_date,
-                $location_id
+                $location_id,
+                null,
+                $permitted_locations
             );
             $sell_details = $this->transactionUtil->getSellTotals(
                 $business_id,
                 null,
                 $end_date,
-                $location_id
+                $location_id,
+                null,
+                $permitted_locations
             );
 
             $transaction_types = ['sell_return'];
@@ -64,19 +70,22 @@ class AccountReportsController extends Controller
                 $transaction_types,
                 null,
                 $end_date,
-                $location_id
+                $location_id,
+                null,
+                $permitted_locations
             );
 
             $account_details = $this->getAccountBalance($business_id, $end_date, 'others', $location_id);
             // $capital_account_details = $this->getAccountBalance($business_id, $end_date, 'capital');
 
             //Get Closing stock
-            $permitted_locations = auth()->user()->permitted_locations();
-            
             $closing_stock = $this->transactionUtil->getOpeningClosingStock(
                 $business_id,
                 $end_date,
                 $location_id,
+                false,
+                false,
+                [],
                 $permitted_locations
             );
 
@@ -113,17 +122,23 @@ class AccountReportsController extends Controller
             $end_date = ! empty(request()->input('end_date')) ? $this->transactionUtil->uf_date(request()->input('end_date')) : \Carbon::now()->format('Y-m-d');
             $location_id = ! empty(request()->input('location_id')) ? request()->input('location_id') : null;
 
+            $permitted_locations = auth()->user()->permitted_locations();
+
             $purchase_details = $this->transactionUtil->getPurchaseTotals(
                 $business_id,
                 null,
                 $end_date,
-                $location_id
+                $location_id,
+                null,
+                $permitted_locations
             );
             $sell_details = $this->transactionUtil->getSellTotals(
                 $business_id,
                 null,
                 $end_date,
-                $location_id
+                $location_id,
+                null,
+                $permitted_locations
             );
 
             $account_details = $this->getAccountBalance($business_id, $end_date, 'others', $location_id);

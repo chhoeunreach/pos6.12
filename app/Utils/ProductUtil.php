@@ -2633,11 +2633,9 @@ class ProductUtil extends Util
                 ->whereRaw('variation_location_details.qty_available <= p.alert_quantity');
 
              //Check for permitted locations of a user
-             if(!empty($permitted_locations)){
-                if ($permitted_locations != 'all') {
-                    $query->whereIn('variation_location_details.location_id', $permitted_locations);
-                }
-            }
+             if ($permitted_locations !== null && $permitted_locations != 'all') {
+                 $query->whereIn('variation_location_details.location_id', $permitted_locations);
+             }
         
 
         if (! empty(request()->input('location_id'))) {
