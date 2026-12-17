@@ -63,9 +63,9 @@ class LoanPaymentController extends Controller
             'payoff_count' => $this->hasColumn('loan_payments', 'payment_type') ? (int) (clone $summaryQuery)->where('p.payment_type', 'payoff')->count() : 0,
         ];
 
-        $perPage = (int) $request->input('per_page', 250);
+        $perPage = (int) $request->input('per_page', 100);
         if ($perPage <= 0 || $perPage > 1000) {
-            $perPage = 250;
+            $perPage = 100;
         }
 
         $payments = $query
@@ -81,6 +81,21 @@ class LoanPaymentController extends Controller
             ->orderByDesc('p.id')
             ->paginate($perPage)
             ->appends($request->query());
+
+        $methods = $this->paymentMethodOptions();
+        $this->methodService()->enrichPaymentsWithMethods($payments->getCollection(), $this->connection, $methods);
+
+        // Infinite scroll on the payments list asks for the next page of rows only.
+        if ($request->boolean('rows_only')) {
+            return response()->json([
+                'success' => true,
+                'html' => view('loanmanagement::payments.partials.table_rows', ['payments' => $payments])->render(),
+                'count' => $payments->count(),
+                'page' => $payments->currentPage(),
+                'has_more' => $payments->hasMorePages(),
+                'total' => $payments->total(),
+            ]);
+        }
 
         $users = [];
         try {
@@ -103,9 +118,6 @@ class LoanPaymentController extends Controller
                     ->all();
             }
         } catch (\Throwable $e) {}
-
-        $methods = $this->paymentMethodOptions();
-        $this->methodService()->enrichPaymentsWithMethods($payments->getCollection(), $this->connection, $methods);
 
         return view('loanmanagement::payments.index', [
             'payments' => $payments,

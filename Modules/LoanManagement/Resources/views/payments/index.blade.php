@@ -697,140 +697,7 @@
                         </tr>
                     </thead>
                     <tbody>
-                    @forelse($payments as $payment)
-                        @php
-                            $paymentStatus = strtolower((string)($payment->status ?? 'confirmed'));
-                            $isPaid = in_array($paymentStatus, ['paid', 'confirmed', 'completed']);
-
-                            $rawType = strtolower(trim((string)($payment->payment_type ?? 'monthly')));
-                            $typeLabel = \Modules\LoanManagement\Http\Controllers\LoanPaymentController::paymentTypeLabel($rawType);
-                            $typeClass = match($rawType) {
-                                'payoff', 'pay_off' => 'lm-type-payoff',
-                                'loan', 'down_payment', 'downpayment', 'deposit', 'initial' => 'lm-type-deposit',
-                                'advance', 'prepayment' => 'lm-type-advance',
-                                'penalty', 'late_fee' => 'lm-type-penalty',
-                                default => 'lm-type-monthly',
-                            };
-                            $typeIcon = match($rawType) {
-                                'payoff', 'pay_off' => 'fa fa-check-circle',
-                                'loan', 'down_payment', 'downpayment', 'deposit', 'initial' => 'fa fa-bookmark',
-                                'advance', 'prepayment' => 'fa fa-forward',
-                                'penalty', 'late_fee' => 'fa fa-exclamation-circle',
-                                default => 'fa fa-calendar-check-o',
-                            };
-
-                            $methodStyleFor = static function (string $value): array {
-                                $lower = strtolower(trim($value));
-                                $cls = match (true) {
-                                    str_contains($lower, 'cash') => 'lm-method-cash',
-                                    str_contains($lower, 'aba') => 'lm-method-aba',
-                                    str_contains($lower, 'acleda') => 'lm-method-acleda',
-                                    str_contains($lower, 'wing') => 'lm-method-wing',
-                                    str_contains($lower, 'bank') || str_contains($lower, 'transfer') => 'lm-method-bank',
-                                    default => '',
-                                };
-                                $icon = match (true) {
-                                    str_contains($lower, 'cash') => 'fa fa-money',
-                                    str_contains($lower, 'aba') || str_contains($lower, 'acleda') || str_contains($lower, 'bank') || str_contains($lower, 'transfer') => 'fa fa-university',
-                                    str_contains($lower, 'wing') => 'fa fa-mobile',
-                                    str_contains($lower, 'card') => 'fa fa-credit-card',
-                                    default => 'fa fa-credit-card-alt',
-                                };
-
-                                return [$cls, $icon];
-                            };
-                            $methodParts = is_array($payment->payment_method_parts ?? null) ? $payment->payment_method_parts : [];
-                            [$methodClass, $methodIcon] = $methodStyleFor((string) ($payment->payment_method_raw ?? $payment->payment_method ?? 'cash'));
-                        @endphp
-                        <tr>
-                            <td>
-                                <a href="{{ route('loan-management.payments.show', $payment->id) }}"
-                                   class="js-payment-modal"
-                                   data-title="{{ $lmText('Payment Receipt', 'បង្កាន់ដៃទូទាត់') }} #{{ $payment->receipt_number ?? $payment->id }}"
-                                   style="font-weight: 700; color: #2563eb;">
-                                    {{ $payment->receipt_number ?? ('#'.$payment->id) }}
-                                </a>
-                            </td>
-                            @php
-                                $paidDateDisplay = ! empty($payment->paid_date) ? \Carbon\Carbon::parse($payment->paid_date)->format('Y-m-d') : '-';
-                                $paidTimeSource = $payment->paid_at ?? ($payment->created_at ?? $payment->paid_date ?? null);
-                                $paidTimestampKey = ! empty($paidTimeSource) ? \Carbon\Carbon::parse($paidTimeSource)->format('YmdHis') : '00000000000000';
-                                $paidSortKey = ($paidDateDisplay !== '-' ? str_replace('-', '', $paidDateDisplay) : '00000000').'-'.$paidTimestampKey.'-'.str_pad((string) ((int) ($payment->id ?? 0)), 10, '0', STR_PAD_LEFT);
-                            @endphp
-                            <td data-order="{{ $paidSortKey }}">{{ $paidDateDisplay }}</td>
-                            <td>
-                                @if(Route::has('loan-management.loans.view') && ! empty($payment->loan_id))
-                                    <a href="{{ route('loan-management.loans.view', $payment->loan_id) }}" target="_blank" style="font-weight: 600; color: #0f172a;">
-                                        {{ $payment->loan_number ?? ('#'.$payment->loan_id) }}
-                                    </a>
-                                @else
-                                    {{ $payment->loan_number ?? '-' }}
-                                @endif
-                            </td>
-                            <td>
-                                <strong>{{ $payment->customer_name ?? '-' }}</strong>
-                                @if(!empty($payment->customer_phone))
-                                    <small class="text-muted" style="display: block; font-size: 10px;">{{ $payment->customer_phone }}</small>
-                                @endif
-                            </td>
-                            <td>
-                                <span class="lm-type-badge {{ $typeClass }}">
-                                    <i class="{{ $typeIcon }}"></i> {{ $typeLabel }}
-                                </span>
-                            </td>
-                            <td>
-                                @if(count($methodParts) > 1)
-                                    <div style="display:flex; flex-wrap:wrap; gap:4px;">
-                                        @foreach($methodParts as $part)
-                                            @php([$partClass, $partIcon] = $methodStyleFor((string) ($part['key'] ?: $part['label'])))
-                                            <span class="lm-method-badge {{ $partClass }}">
-                                                <i class="{{ $partIcon }}"></i> {{ $part['label'] }} ({{ $part['formatted_amount'] }})
-                                            </span>
-                                        @endforeach
-                                    </div>
-                                @else
-                                    <span class="lm-method-badge {{ $methodClass }}">
-                                        <i class="{{ $methodIcon }}"></i> {{ $payment->payment_method ?: '-' }}
-                                    </span>
-                                @endif
-                            </td>
-                            @php($rowCurrSymbol = match (strtoupper((string) ($payment->currency ?? 'USD'))) { 'KHR' => '៛', 'THB' => '฿', default => '$' })
-                            <td class="text-right" style="font-weight: 700; color: #16a34a; font-size: 13px;">
-                                {{ $rowCurrSymbol }} {{ number_format((float) ($payment->amount ?? 0), 2) }}
-                            </td>
-                            <td class="text-center">
-                                <span class="lm-badge {{ $isPaid ? 'lm-badge-success' : 'lm-badge-warning' }}">
-                                    {{ ucfirst($payment->status ?? '-') }}
-                                </span>
-                            </td>
-                            <td>{{ $payment->reference_number ?? '-' }}</td>
-                            <td>{{ $payment->received_by ?? '-' }}</td>
-                            <td class="text-center" style="white-space: nowrap;">
-                                <a href="{{ route('loan-management.payments.show', $payment->id) }}"
-                                   class="lm-btn-tbl lm-btn-tbl-info js-payment-modal"
-                                   data-title="{{ $lmText('Payment Receipt', 'បង្កាន់ដៃទូទាត់') }} #{{ $payment->receipt_number ?? $payment->id }}"
-                                   title="{{ $lmText('View Receipt', 'មើល') }}">
-                                    <i class="fa fa-eye"></i>
-                                </a>
-                                @if(\Modules\LoanManagement\Helpers\LoanMenuHelper::loanUserCan('loan_management.payment|loan_management.payments.create|loan_management.edit'))
-                                    <a href="{{ route('loan-management.payments.edit', $payment->id) }}"
-                                       class="lm-btn-tbl lm-btn-tbl-edit js-payment-modal"
-                                       data-title="{{ $lmText('Edit Payment', 'កែប្រែការទូទាត់') }} #{{ $payment->receipt_number ?? $payment->id }}"
-                                       title="{{ $lmText('Edit', 'កែប្រែ') }}">
-                                        <i class="fa fa-pencil"></i>
-                                    </a>
-                                    <form method="POST" action="{{ route('loan-management.payments.destroy', $payment->id) }}" style="display:inline;" onsubmit="return confirm('{{ $lmText('Delete this payment? This will update loan balance.', 'តើអ្នកពិតជាចង់លុបការទូទាត់នេះមែនទេ?') }}');">
-                                        @csrf
-                                        @method('DELETE')
-                                        <button type="submit" class="lm-btn-tbl lm-btn-tbl-del" title="{{ $lmText('Delete', 'លុប') }}">
-                                            <i class="fa fa-trash"></i>
-                                        </button>
-                                    </form>
-                                @endif
-                            </td>
-                        </tr>
-                    @empty
-                    @endforelse
+                    @include('loanmanagement::payments.partials.table_rows', ['payments' => $payments])
                     </tbody>
                 </table>
             </div>
@@ -951,10 +818,155 @@
                 ];
             }
 
+            // Infinite scroll: the page shows the first rows, and the next ones load by themselves
+            // while scrolling down (same idea as "All" on the installment list).
+            var morePayments = {
+                nextPage: {{ (int) $payments->currentPage() + 1 }},
+                hasMore: @json($payments->hasMorePages()),
+                total: {{ (int) $payments->total() }},
+                perPage: {{ (int) $payments->perPage() }},
+                request: null,
+                failed: false,
+                search: @json((string) ($filters['search'] ?? ''))
+            };
+            var morePaymentsText = {
+                scrollForMore: @json($lmText('scroll down to load more', 'អូសចុះដើម្បីផ្ទុកបន្ថែម')),
+                loading: @json($lmText('loading more...', 'កំពុងផ្ទុកបន្ថែម...')),
+                failed: @json($lmText('could not load more, tap to retry', 'មិនអាចផ្ទុកបន្ថែមបានទេ ចុចដើម្បីព្យាយាមម្ដងទៀត')),
+                info: @json($lmText('Showing _START_ to _END_ of _TOTAL_ entries', 'បង្ហាញពី _START_ ដល់ _END_ នៃ _TOTAL_ ធាតុ'))
+            };
+
+            function paymentsInfoSuffix() {
+                if (morePayments.failed) {
+                    return ' · <a href="#" class="js-more-payments-retry">' + morePaymentsText.failed + '</a>';
+                }
+                if (!morePayments.hasMore) {
+                    return '';
+                }
+                return ' · ' + (morePayments.request ? morePaymentsText.loading : morePaymentsText.scrollForMore);
+            }
+
+            function loadMorePayments() {
+                var table = $.fn.DataTable.isDataTable('#loanPaymentsTable') ? $('#loanPaymentsTable').DataTable() : null;
+                if (!table || !morePayments.hasMore || morePayments.request || morePayments.failed) {
+                    return;
+                }
+
+                // Only when the last page is shown ("All" is one page) and its end is near the screen bottom.
+                var info = table.page.info();
+                if (info.pages > 1 && info.page < info.pages - 1) {
+                    return;
+                }
+                var tableBottom = document.getElementById('loanPaymentsTable').getBoundingClientRect().bottom;
+                if (tableBottom > window.innerHeight + 800) {
+                    return;
+                }
+
+                var url = new URL(window.location.href);
+                url.searchParams.set('page', morePayments.nextPage);
+                url.searchParams.set('per_page', morePayments.perPage);
+                url.searchParams.set('rows_only', '1');
+                url.searchParams.delete('search');
+                if (state_search_value()) {
+                    url.searchParams.set('search', state_search_value());
+                }
+
+                var state = morePayments;
+                state.request = $.ajax({ url: url.toString(), dataType: 'json', timeout: 45000 });
+                table.draw(false);
+
+                state.request.done(function (json) {
+                    if (state !== morePayments) return;
+                    state.request = null;
+                    if (!json || typeof json.html !== 'string') {
+                        state.failed = true;
+                        table.draw(false);
+                        return;
+                    }
+
+                    var $rows = $($.parseHTML($.trim(json.html), document, true)).filter('tr');
+                    if ($rows.length) {
+                        table.rows.add($rows.toArray());
+                    }
+                    state.nextPage += 1;
+                    state.total = Number(json.total || state.total);
+                    state.hasMore = !!json.has_more && $rows.length > 0;
+                    table.draw(false); // drawCallback checks again, so it keeps filling while the end is on screen
+                }).fail(function () {
+                    if (state !== morePayments) return;
+                    state.request = null;
+                    state.failed = true;
+                    table.draw(false);
+                });
+            }
+
+            function state_search_value() {
+                return morePayments.search || '';
+            }
+
+            // The search box searches every payment on the server (not only the loaded rows), then
+            // infinite scroll continues on the results.
+            function searchPayments(term) {
+                term = $.trim(term || '');
+                if (term === morePayments.search) {
+                    return;
+                }
+                if (morePayments.request) {
+                    morePayments.request.abort();
+                }
+                morePayments = {
+                    nextPage: 1,
+                    hasMore: true,
+                    total: 0,
+                    perPage: morePayments.perPage,
+                    request: null,
+                    failed: false,
+                    search: term
+                };
+                var table = $('#loanPaymentsTable').DataTable();
+                table.clear().draw(false); // the empty table is "near the bottom", so page 1 of the results loads
+            }
+
+            $(window).on('scroll.lmPayments resize.lmPayments', loadMorePayments);
+            $(document).on('click', '.js-more-payments-retry', function (event) {
+                event.preventDefault();
+                morePayments.failed = false;
+                loadMorePayments();
+            });
+
             $('#loanPaymentsTable').DataTable({
                 dom: '<"lm-dt-top"<"lm-dt-length"l><"lm-dt-buttons"B><"lm-dt-search"f>>rt<"lm-dt-bottom"<"lm-dt-info"i><"lm-dt-pagination"p>>',
                 buttons: tableButtons,
-                pageLength: 25,
+                pageLength: -1,
+                infoCallback: function (settings, start, end, max, total, text) {
+                    var api = new $.fn.dataTable.Api(settings);
+                    var searching = !!api.search();
+                    // Without a search, count against every payment that matches the filters, not only the loaded ones.
+                    var base = searching || !total
+                        ? text
+                        : morePaymentsText.info
+                            .replace('_START_', start.toLocaleString())
+                            .replace('_END_', end.toLocaleString())
+                            .replace('_TOTAL_', Math.max(morePayments.total, total).toLocaleString());
+                    return base + paymentsInfoSuffix();
+                },
+                drawCallback: function () {
+                    window.setTimeout(loadMorePayments, 0);
+                },
+                initComplete: function () {
+                    var api = this.api();
+                    var searchTimer = null;
+                    $(api.table().container()).find('.dataTables_filter input')
+                        .off('.DT')
+                        .on('input.lmPayments search.lmPayments', function () {
+                            var value = this.value;
+                            window.clearTimeout(searchTimer);
+                            searchTimer = window.setTimeout(function () { searchPayments(value); }, 400);
+                        })
+                        .on('keypress.lmPayments', function (event) {
+                            if (event.which === 13) event.preventDefault();
+                        });
+                },
                 lengthMenu: [[10, 25, 50, 100, 250, -1], [10, 25, 50, 100, 250, "{{ $lmText('All', 'ទាំងអស់') }}"]],
                 order: [],
                 autoWidth: false,
