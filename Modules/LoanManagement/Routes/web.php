@@ -61,6 +61,7 @@ Route::middleware(['web', 'auth', 'SetSessionData', 'language', 'timezone', 'Adm
             Route::get('/dashboard/main', [LoanDashboardController::class, 'index'])->name('loan-management.dashboard.index');
             Route::get('/dashboard/data', [LoanDashboardController::class, 'data'])->name('loan-management.dashboard.data');
             Route::get('/dashboard/quick-search', [LoanDashboardController::class, 'quickSearch'])->name('loan-management.dashboard.quick-search');
+            Route::get('/dashboard/collector-detail', [LoanDashboardController::class, 'collectorDetail'])->name('loan-management.dashboard.collector-detail');
         });
         Route::match(['get', 'post'], '/language', [SettingsController::class, 'switchLanguage'])->middleware('loan.permission:loan_management.view|loan_management.settings.view|loan_management.setting')->name('loan-management.language.switch');
 

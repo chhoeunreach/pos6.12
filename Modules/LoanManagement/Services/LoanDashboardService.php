@@ -793,14 +793,25 @@ class LoanDashboardService
     {
         if (! $this->tableExists('loans')) return [];
 
-        $loans = $this->applyLoanFilters(DB::connection($this->connection)->table('loans as l'), $filters, 'l')
-            ->selectRaw($this->loanCollectorExpression('l').' as collector_name, COUNT(*) as assigned_loans')
-            ->groupBy('collector_name')->get()->keyBy('collector_name');
+        // Assigned installments are grouped by the assigned collector (assigned_collector_id,
+        // falling back to collector_id / assigned_to), named from the POS users table.
+        $loanGroups = $this->applyLoanFilters(DB::connection($this->connection)->table('loans as l'), $filters, 'l')
+            ->when($this->columnExists('loans', 'deleted_at'), fn ($query) => $query->whereNull('l.deleted_at'))
+            ->selectRaw($this->loanCollectorIdExpression('l').' as collector_ref_id, '.$this->loanCollectorSnapshotExpression('l').' as collector_snapshot, COUNT(*) as assigned_loans')
+            ->groupBy('collector_ref_id', 'collector_snapshot')->get();
+        $this->collectorUserNames($loanGroups->pluck('collector_ref_id')->all());
+
+        $loans = collect();
+        foreach ($loanGroups as $group) {
+            $name = $this->resolveLoanCollectorName($group->collector_ref_id, $group->collector_snapshot);
+            $loans[$name] = (object) ['assigned_loans' => (int) ($loans[$name]->assigned_loans ?? 0) + (int) $group->assigned_loans];
+        }
 
         $payments = collect();
         if ($this->tableExists('loan_payments')) {
             $payments = $this->applyPaymentFilters(DB::connection($this->connection)->table('loan_payments'), $filters)
                 ->when($this->columnExists('loan_payments', 'status'), fn ($query) => $query->whereIn('status', ['paid', 'confirmed']))
+                ->when($this->columnExists('loan_payments', 'deleted_at'), fn ($query) => $query->whereNull('deleted_at'))
                 ->selectRaw('COALESCE('.$this->paymentCollectorColumn().', "Unknown") as collector_name, COALESCE(SUM('.$this->paymentAmountColumn().'),0) as collected_amount')
                 ->groupBy('collector_name')->get()->keyBy('collector_name');
         }
@@ -808,6 +819,7 @@ class LoanDashboardService
         $visits = collect();
         if ($this->tableExists('loan_collection_visits')) {
             $visits = $this->collectionVisitQuery()
+                ->when($this->columnExists('loan_collection_visits', 'deleted_at'), fn ($query) => $query->whereNull('v.deleted_at'))
                 ->selectRaw($this->collectionVisitStaffExpression().' as collector_name, COUNT(*) as visit_count')
                 ->groupBy('collector_name')->get()->keyBy('collector_name');
         }
@@ -823,6 +835,108 @@ class LoanDashboardService
                 'visit_count' => (int) ($visits[$name]->visit_count ?? 0),
             ];
         })->all();
+    }
+
+    /**
+     * Rows behind one "Collector Performance" line: the assigned installments, the payments
+     * collected and the visits that the chart counts for this collector name, using the same
+     * filters and the same name expressions as getCollectorPerformanceChart().
+     */
+    public function getCollectorPerformanceDetail(array $filters, string $collector, int $limit = 300): array
+    {
+        $detail = [
+            'collector' => $collector,
+            'loans' => [],
+            'payments' => [],
+            'visits' => [],
+            'totals' => ['assigned_loans' => 0, 'collected_amount' => 0.0, 'payment_count' => 0, 'visit_count' => 0],
+        ];
+
+        if ($this->tableExists('loans')) {
+            $loanQuery = $this->applyLoanFilters($this->loanQueryWithCustomer('l'), $filters, 'l');
+            $this->whereLoanAssignedCollector($loanQuery, 'l', $collector);
+
+            $detail['totals']['assigned_loans'] = (int) (clone $loanQuery)->count();
+            $loanDateColumn = $this->columnExists('loans', 'loan_date') ? 'l.loan_date' : 'l.created_at';
+            $detail['loans'] = $loanQuery
+                ->selectRaw(implode(', ', [
+                    'l.id',
+                    ($this->columnExists('loans', 'loan_number') ? 'l.loan_number' : 'CAST(l.id as CHAR)').' as loan_number',
+                    $this->loanCustomerNameExpression('l').' as customer',
+                    $this->loanCustomerPhoneExpression('l').' as phone',
+                    $loanDateColumn.' as loan_date',
+                    ($this->columnExists('loans', 'principal_amount') ? 'COALESCE(l.principal_amount, 0)' : '0').' as principal_amount',
+                    ($this->columnExists('loans', 'paid_amount') ? 'COALESCE(l.paid_amount, 0)' : '0').' as paid_amount',
+                    $this->loanBalanceExpression('l').' as balance_amount',
+                    ($this->columnExists('loans', 'currency') ? 'l.currency' : '"USD"').' as currency',
+                    ($this->columnExists('loans', 'status') ? 'l.status' : '""').' as status',
+                ]))
+                ->orderByDesc($loanDateColumn)
+                ->limit($limit)
+                ->get()->map(fn ($r) => (array) $r)->all();
+        }
+
+        if ($this->tableExists('loan_payments')) {
+            $paymentQuery = $this->applyPaymentFilters(DB::connection($this->connection)->table('loan_payments'), $filters)
+                ->when($this->columnExists('loan_payments', 'status'), fn ($query) => $query->whereIn('status', ['paid', 'confirmed']))
+                ->when($this->columnExists('loan_payments', 'deleted_at'), fn ($query) => $query->whereNull('deleted_at'))
+                ->whereRaw('COALESCE('.$this->paymentCollectorColumn().', "Unknown") = ?', [$collector]);
+
+            $totals = (clone $paymentQuery)
+                ->selectRaw('COUNT(*) as payment_count, COALESCE(SUM('.$this->paymentAmountColumn().'), 0) as collected_amount')
+                ->first();
+            $detail['totals']['payment_count'] = (int) ($totals->payment_count ?? 0);
+            $detail['totals']['collected_amount'] = (float) ($totals->collected_amount ?? 0);
+
+            $detail['payments'] = $paymentQuery
+                ->selectRaw($this->recentPaymentSelect().', '.($this->columnExists('loan_payments', 'loan_id') ? 'loan_id' : 'NULL').' as loan_id')
+                ->orderByDesc($this->paymentDateColumn())
+                ->orderByDesc('id')
+                ->limit($limit)
+                ->get()->map(fn ($r) => (array) $r)->all();
+        }
+
+        if ($this->tableExists('loan_collection_visits')) {
+            $visitQuery = $this->collectionVisitQuery()
+                ->when($this->columnExists('loan_collection_visits', 'deleted_at'), fn ($query) => $query->whereNull('v.deleted_at'))
+                ->whereRaw($this->collectionVisitStaffExpression().' = ?', [$collector]);
+
+            $detail['totals']['visit_count'] = (int) (clone $visitQuery)->count();
+            $visitDate = $this->columnExists('loan_collection_visits', 'visited_at') ? 'v.visited_at' : 'v.created_at';
+            $visits = $visitQuery
+                ->selectRaw(implode(', ', [
+                    'v.id',
+                    ($this->columnExists('loan_collection_visits', 'loan_id') ? 'v.loan_id' : 'NULL').' as loan_id',
+                    $visitDate.' as visited_at',
+                    ($this->columnExists('loan_collection_visits', 'result') ? 'v.result' : 'NULL').' as result',
+                    ($this->columnExists('loan_collection_visits', 'status') ? 'v.status' : 'NULL').' as status',
+                    ($this->columnExists('loan_collection_visits', 'note') ? 'v.note' : 'NULL').' as note',
+                    ($this->columnExists('loan_collection_visits', 'address_snapshot') ? 'v.address_snapshot' : 'NULL').' as address',
+                ]))
+                ->orderByDesc($visitDate)
+                ->limit($limit)
+                ->get();
+
+            $loanIds = $visits->pluck('loan_id')->filter()->unique()->values()->all();
+            $visitLoans = [];
+            if ($loanIds !== [] && $this->tableExists('loans')) {
+                $visitLoans = $this->loanQueryWithCustomer('l')
+                    ->whereIn('l.id', $loanIds)
+                    ->selectRaw('l.id, '.($this->columnExists('loans', 'loan_number') ? 'l.loan_number' : 'CAST(l.id as CHAR)').' as loan_number, '.$this->loanCustomerNameExpression('l').' as customer')
+                    ->get()->keyBy('id')->all();
+            }
+
+            $detail['visits'] = $visits->map(function ($row) use ($visitLoans) {
+                $data = (array) $row;
+                $loan = $visitLoans[$row->loan_id ?? 0] ?? null;
+                $data['loan_number'] = $loan->loan_number ?? null;
+                $data['customer'] = $loan->customer ?? null;
+
+                return $data;
+            })->all();
+        }
+
+        return $detail;
     }
 
     public function getCustomerStatusChart($filters, ?array $summary = null): array
@@ -887,8 +1001,8 @@ class LoanDashboardService
         if (! $this->tableExists('loan_payment_schedules') || ! $this->tableExists('loans')) return [];
         return $this->applyScheduleFilters($this->scheduleQueryWithLoanCustomer(), $filters)
             ->whereDate('s.due_date', Carbon::today()->toDateString())
-            ->selectRaw('l.id, l.loan_number, '.$this->loanCustomerNameExpression('l').' as customer, '.$this->loanCustomerPhoneExpression('l').' as phone, s.due_date, '.$this->scheduleAmountExpression('s').' as schedule_amount, '.$this->schedulePaidExpression('s').' as paid_amount, '.$this->scheduleBalanceExpression('s').' as balance, '.$this->loanCollectorExpression('l').' as collector')
-            ->orderBy('s.due_date')->limit(50)->get()->map(fn ($r) => (array) $r)->all();
+            ->selectRaw('l.id, l.loan_number, '.$this->loanCustomerNameExpression('l').' as customer, '.$this->loanCustomerPhoneExpression('l').' as phone, s.due_date, '.$this->scheduleAmountExpression('s').' as schedule_amount, '.$this->schedulePaidExpression('s').' as paid_amount, '.$this->scheduleBalanceExpression('s').' as balance, '.$this->loanCollectorIdExpression('l').' as collector_ref_id, '.$this->loanCollectorSnapshotExpression('l').' as collector_snapshot')
+            ->orderBy('s.due_date')->limit(50)->get()->map(fn ($r) => (array) $r)->pipe(fn ($rows) => $this->withResolvedCollectors($rows->all()));
     }
 
     public function getOverdueCustomers($filters, $limit = 250): array
@@ -907,7 +1021,7 @@ class LoanDashboardService
         $this->whereOverdueInstallment($query);
 
         return $query
-            ->selectRaw('l.id, '.($this->columnExists('loans', 'loan_number') ? 'l.loan_number' : 'CAST(l.id as CHAR)').' as loan_number, '.($this->columnExists('loans', 'customer_id') ? 'l.customer_id' : 'NULL').' as customer_id, '.$this->loanCustomerNameExpression('l').' as customer, '.$this->loanCustomerPhoneExpression('l').' as phone, '.$this->loanCustomerProfessionExpression('l').' as profession, '.$this->loanCustomerOccupationExpression('l').' as occupation, '.$this->loanCustomerWorkplaceExpression('l').' as workplace, COALESCE('.($this->columnExists('loans', 'customer_photo_file_id') ? 'NULLIF(l.customer_photo_file_id, 0)' : 'NULL').', '.($this->canJoinLoanCustomers() && $this->columnExists('loan_customers', 'customer_photo_file_id') ? 'NULLIF(c.customer_photo_file_id, 0)' : 'NULL').') as customer_photo_file_id, '.($this->columnExists('loans', 'customer_photo_snapshot') ? 'l.customer_photo_snapshot' : 'NULL').' as customer_photo_snapshot, '.$dateToPayExpr.' as date_to_pay, '.$overdueDaysExpr.' as overdue_days, '.($this->columnExists('loans', 'paid_amount') ? 'COALESCE(l.paid_amount, 0)' : '0').' as total_paid, '.$dueNowExpr.' as total_not_yet_paid, '.$balanceExpr.' as pay_off_now, '.$dueNowExpr.' as overdue_amount, '.$this->loanCollectorExpression('l').' as collector, NULL as last_visit')
+            ->selectRaw('l.id, '.($this->columnExists('loans', 'loan_number') ? 'l.loan_number' : 'CAST(l.id as CHAR)').' as loan_number, '.($this->columnExists('loans', 'customer_id') ? 'l.customer_id' : 'NULL').' as customer_id, '.$this->loanCustomerNameExpression('l').' as customer, '.$this->loanCustomerPhoneExpression('l').' as phone, '.$this->loanCustomerProfessionExpression('l').' as profession, '.$this->loanCustomerOccupationExpression('l').' as occupation, '.$this->loanCustomerWorkplaceExpression('l').' as workplace, COALESCE('.($this->columnExists('loans', 'customer_photo_file_id') ? 'NULLIF(l.customer_photo_file_id, 0)' : 'NULL').', '.($this->canJoinLoanCustomers() && $this->columnExists('loan_customers', 'customer_photo_file_id') ? 'NULLIF(c.customer_photo_file_id, 0)' : 'NULL').') as customer_photo_file_id, '.($this->columnExists('loans', 'customer_photo_snapshot') ? 'l.customer_photo_snapshot' : 'NULL').' as customer_photo_snapshot, '.$dateToPayExpr.' as date_to_pay, '.$overdueDaysExpr.' as overdue_days, '.($this->columnExists('loans', 'paid_amount') ? 'COALESCE(l.paid_amount, 0)' : '0').' as total_paid, '.$dueNowExpr.' as total_not_yet_paid, '.$balanceExpr.' as pay_off_now, '.$dueNowExpr.' as overdue_amount, '.$this->loanCollectorIdExpression('l').' as collector_ref_id, '.$this->loanCollectorSnapshotExpression('l').' as collector_snapshot, NULL as last_visit')
             ->orderByDesc('overdue_days')->limit($limit)->get()->map(function ($row) {
                 $data = (array) $row;
                 $data['customer_photo_url'] = $this->customerPhotoUrl((int) ($row->customer_photo_file_id ?? 0))
@@ -916,7 +1030,23 @@ class LoanDashboardService
                     ?: $this->latestCustomerImageUrl((int) ($row->customer_id ?? 0));
 
                 return $data;
-            })->all();
+            })->pipe(fn ($rows) => $this->withResolvedCollectors($rows->all()));
+    }
+
+    /**
+     * Replace collector_ref_id / collector_snapshot with the "collector" name, using the same
+     * rule as Collector Performance (assigned collector user first, then the saved name).
+     */
+    protected function withResolvedCollectors(array $rows): array
+    {
+        $this->collectorUserNames(array_column($rows, 'collector_ref_id'));
+
+        return array_map(function (array $row) {
+            $row['collector'] = $this->resolveLoanCollectorName($row['collector_ref_id'] ?? null, $row['collector_snapshot'] ?? null);
+            unset($row['collector_ref_id'], $row['collector_snapshot']);
+
+            return $row;
+        }, $rows);
     }
 
     public function getRecentPayments($filters): array
@@ -1641,6 +1771,129 @@ class LoanDashboardService
         return ! empty($candidates) ? 'COALESCE('.implode(', ', $candidates).', NULL)' : 'NULL';
     }
 
+    /** @var array<int, string> POS user id => display name */
+    protected array $collectorNameCache = [];
+
+    /** Assigned collector user id: assigned_collector_id, then collector_id, then assigned_to. */
+    protected function loanCollectorIdExpression(string $loanAlias): string
+    {
+        $parts = [];
+        foreach (['assigned_collector_id', 'collector_id', 'assigned_to'] as $column) {
+            if ($this->columnExists('loans', $column)) {
+                $parts[] = 'NULLIF('.$loanAlias.'.'.$column.', 0)';
+            }
+        }
+
+        if ($parts === []) {
+            return 'NULL';
+        }
+
+        return count($parts) === 1 ? $parts[0] : 'COALESCE('.implode(', ', $parts).')';
+    }
+
+    protected function loanCollectorSnapshotExpression(string $loanAlias): string
+    {
+        return $this->columnExists('loans', 'collector_name_snapshot')
+            ? 'NULLIF(TRIM('.$loanAlias.'.collector_name_snapshot), "")'
+            : 'NULL';
+    }
+
+    /**
+     * Names of POS users (first + last name, same format as the payment "received by" snapshots).
+     *
+     * @return array<int, string>
+     */
+    protected function collectorUserNames(array $ids): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids))));
+        $missing = array_values(array_diff($ids, array_keys($this->collectorNameCache)));
+
+        if ($missing !== []) {
+            foreach ($missing as $id) {
+                $this->collectorNameCache[$id] = '';
+            }
+
+            try {
+                if (Schema::hasTable('users')) {
+                    $columns = array_values(array_intersect(['id', 'first_name', 'last_name', 'username'], Schema::getColumnListing('users')));
+                    if (in_array('id', $columns, true)) {
+                        foreach (array_chunk($missing, 500) as $chunk) {
+                            foreach (DB::table('users')->select($columns)->whereIn('id', $chunk)->get() as $user) {
+                                $name = trim(preg_replace('/\s+/u', ' ', trim(($user->first_name ?? '').' '.($user->last_name ?? ''))));
+                                if ($name === '') {
+                                    $name = trim((string) ($user->username ?? ''));
+                                }
+                                $this->collectorNameCache[(int) $user->id] = $name;
+                            }
+                        }
+                    }
+                }
+            } catch (\Throwable $e) {
+                // Names fall back to the loan snapshot or "User #id".
+            }
+        }
+
+        return array_intersect_key($this->collectorNameCache, array_flip($ids));
+    }
+
+    protected function resolveLoanCollectorName($collectorId, $snapshot): string
+    {
+        $collectorId = (int) $collectorId;
+        if ($collectorId > 0) {
+            $name = $this->collectorUserNames([$collectorId])[$collectorId] ?? '';
+            if ($name !== '') {
+                return $name;
+            }
+        }
+
+        $snapshot = trim((string) $snapshot);
+        if ($snapshot !== '') {
+            return $snapshot;
+        }
+
+        return $collectorId > 0 ? 'User #'.$collectorId : '-';
+    }
+
+    /** Limit a loans query to the rows that resolveLoanCollectorName() puts under $collector. */
+    protected function whereLoanAssignedCollector(Builder $query, string $loanAlias, string $collector): void
+    {
+        $idExpr = $this->loanCollectorIdExpression($loanAlias);
+        $snapshotExpr = $this->loanCollectorSnapshotExpression($loanAlias);
+
+        $ids = DB::connection($this->connection)->table('loans as '.$loanAlias)
+            ->selectRaw('DISTINCT '.$idExpr.' as collector_ref_id')
+            ->whereRaw($idExpr.' IS NOT NULL')
+            ->pluck('collector_ref_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+        $names = $this->collectorUserNames($ids);
+
+        $matchingIds = [];
+        $unnamedIds = [];
+        foreach ($ids as $id) {
+            $name = $names[$id] ?? '';
+            if ($name === '') {
+                $unnamedIds[] = $id;
+            } elseif ($name === $collector) {
+                $matchingIds[] = $id;
+            }
+        }
+
+        $query->where(function ($where) use ($idExpr, $snapshotExpr, $matchingIds, $unnamedIds, $collector) {
+            // Named user whose name matches.
+            if ($matchingIds !== []) {
+                $where->orWhereRaw($idExpr.' IN ('.implode(',', $matchingIds).')');
+            }
+
+            // No usable user name: grouped by the snapshot, else "User #id", else "-".
+            $noNameCondition = $idExpr.' IS NULL'.($unnamedIds !== [] ? ' OR '.$idExpr.' IN ('.implode(',', $unnamedIds).')' : '');
+            $where->orWhereRaw(
+                '('.$noNameCondition.') AND COALESCE('.$snapshotExpr.', CASE WHEN '.$idExpr.' IS NULL THEN "-" ELSE CONCAT("User #", '.$idExpr.') END) = ?',
+                [$collector]
+            );
+        });
+    }
+
     protected function loanCollectorExpression(string $loanAlias): string
     {
         if ($this->columnExists('loans', 'collector_name_snapshot')) {
@@ -1773,6 +2026,9 @@ class LoanDashboardService
     {
         if ($this->columnExists('loan_collection_visits', 'staff_name_snapshot')) {
             return 'COALESCE(v.staff_name_snapshot, "Unknown")';
+        }
+        if ($this->columnExists('loan_collection_visits', 'collector_name_snapshot')) {
+            return 'COALESCE(NULLIF(v.collector_name_snapshot, ""), "Unknown")';
         }
         if ($this->canJoinCollectionVisitStaff() && $this->columnExists('loan_users', 'name')) {
             return 'COALESCE(u.name, CONCAT("Staff #", v.staff_id))';

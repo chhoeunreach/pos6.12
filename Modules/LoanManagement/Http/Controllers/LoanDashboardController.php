@@ -148,6 +148,32 @@ class LoanDashboardController extends Controller
         ]);
     }
 
+    public function collectorDetail(Request $request)
+    {
+        $collector = trim((string) $request->input('collector', ''));
+        $filters = $this->service->getFilters($request);
+
+        try {
+            $detail = $collector === ''
+                ? null
+                : $this->service->getCollectorPerformanceDetail($filters, $collector);
+        } catch (\Throwable $e) {
+            Log::error('Loan dashboard collector detail failed', [
+                'collector' => $collector,
+                'error' => $e->getMessage(),
+                'file' => $e->getFile(),
+                'line' => $e->getLine(),
+            ]);
+            $detail = null;
+        }
+
+        return view('loanmanagement::dashboard.partials.collector_detail_modal', [
+            'collector' => $collector,
+            'filters' => $filters,
+            'detail' => $detail,
+        ]);
+    }
+
     public function quickSearch(Request $request): JsonResponse
     {
         $scope = trim((string) $request->input('scope', 'loan'));
