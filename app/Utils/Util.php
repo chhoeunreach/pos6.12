@@ -1273,6 +1273,19 @@ class Util
         return $string;
     }
 
+    /**
+     * Suffix for the cache key of totals that depend on the viewer's locations.
+     * Empty for users with every location, so keys warmed by stock value
+     * recalculation keep matching.
+     *
+     * @param  array|string  $permitted_locations
+     * @return string
+     */
+    public function locationScopeCacheSuffix($permitted_locations)
+    {
+        return $permitted_locations === 'all' ? '' : '_loc'.md5(json_encode($permitted_locations));
+    }
+
     public function shipping_statuses()
     {
         $statuses = [

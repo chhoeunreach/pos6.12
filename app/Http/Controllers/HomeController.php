@@ -84,7 +84,8 @@ class HomeController extends Controller
         $currency_code = data_get($currency, 'code', '');
         $least_30_days = \Carbon::parse($fy['start'])->subDays(30)->format('Y-m-d');
 
-        $sells_this_fy = Cache::remember("sells_current_fy_{$business_id}", 300, function () use ($business_id, $least_30_days, $fy) {
+        $location_scope = $this->transactionUtil->locationScopeCacheSuffix(auth()->user()->permitted_locations());
+        $sells_this_fy = Cache::remember("sells_current_fy_{$business_id}{$location_scope}", 300, function () use ($business_id, $least_30_days, $fy) {
             return $this->transactionUtil->getSellsCurrentFy($business_id, $least_30_days, $fy['end']);
         });
 
@@ -245,7 +246,8 @@ class HomeController extends Controller
             $business_id = request()->session()->get('user.business_id');
             $created_by = request()->user_id;
 
-            $cache_key = "dash_totals_{$business_id}_{$start}_{$end}_{$location_id}_{$created_by}";
+            $location_scope = $this->transactionUtil->locationScopeCacheSuffix(auth()->user()->permitted_locations());
+            $cache_key = "dash_totals_{$business_id}_{$start}_{$end}_{$location_id}_{$created_by}{$location_scope}";
 
             return Cache::remember($cache_key, 120, function () use ($business_id, $start, $end, $location_id, $created_by) {
                 $purchase_details = $this->transactionUtil->getPurchaseTotals($business_id, $start, $end, $location_id, $created_by);

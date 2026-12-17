@@ -116,7 +116,8 @@ class ReportController extends Controller
 
             $permitted_locations = auth()->user()->permitted_locations();
             // Totals depend on the viewer's locations, so never share them between different permissions
-            $cache_key = 'report_profit_loss_'.$business_id.'_'.($location_id ?? 'all').'_'.$start_date.'_'.$end_date.'_'.($user_id ?? 'all').'_'.md5(json_encode($permitted_locations));
+            $cache_key = 'report_profit_loss_'.$business_id.'_'.($location_id ?? 'all').'_'.$start_date.'_'.$end_date.'_'.($user_id ?? 'all')
+                .$this->transactionUtil->locationScopeCacheSuffix($permitted_locations);
             $data = Cache::remember($cache_key, 300, function () use ($business_id, $location_id, $start_date, $end_date, $user_id, $permitted_locations) {
                 return $this->transactionUtil->getProfitLossDetails($business_id, $location_id, $start_date, $end_date, $user_id, $permitted_locations);
             });
@@ -151,7 +152,8 @@ class ReportController extends Controller
 
             $location_id = $request->get('location_id');
 
-            $cache_key = 'report_purchase_sell_'.$business_id.'_'.($start_date ?? 'all').'_'.($end_date ?? 'all').'_'.($location_id ?? 'all');
+            $cache_key = 'report_purchase_sell_'.$business_id.'_'.($start_date ?? 'all').'_'.($end_date ?? 'all').'_'.($location_id ?? 'all')
+                .$this->transactionUtil->locationScopeCacheSuffix(auth()->user()->permitted_locations());
 
             $data = Cache::remember($cache_key, 300, function () use ($business_id, $start_date, $end_date, $location_id) {
                 $purchase_details = $this->transactionUtil->getPurchaseTotals($business_id, $start_date, $end_date, $location_id);
@@ -4354,8 +4356,9 @@ class ReportController extends Controller
         $filters = request()->only(['category_id', 'sub_category_id', 'brand_id', 'unit_id']);
         $location_cache_key = is_array($location_id) ? implode(',', array_filter($location_id)) : ($location_id ?? 'all');
 
-        $cache_key = 'report_stock_value_'.$business_id.'_'.$location_cache_key.'_'.md5(serialize($filters));
         $permitted_locations = auth()->user()->permitted_locations();
+        $cache_key = 'report_stock_value_'.$business_id.'_'.$location_cache_key.'_'.md5(serialize($filters))
+            .$this->transactionUtil->locationScopeCacheSuffix($permitted_locations);
 
         return Cache::remember($cache_key, 600, function () use ($business_id, $end_date, $location_id, $filters, $permitted_locations) {
             //Get Closing stock
