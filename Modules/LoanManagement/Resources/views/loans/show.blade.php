@@ -455,6 +455,13 @@
                     title="{{ $lmText('Refresh Schedule', 'ធ្វើបច្ចុប្បន្នភាពតារាងបង់') }}">
                 <i class="fa fa-refresh"></i> {{ $lmText('Refresh Schedule', 'រៀបចំតារាងឡើងវិញ') }}
             </button>
+            <button type="button"
+                    class="lm-btn-nav btn-modal"
+                    data-href="{{ route('loan-management.loans.schedules.reallocate', $loanRow->id) }}"
+                    data-container=".view_modal"
+                    title="{{ $lmText('Re-spread recorded payments over the months (preview first)', 'ចែកការបង់ចូលតារាងខែឡើងវិញ (មើលមុនសិន)') }}">
+                <i class="fa fa-random"></i> {{ $lmText('Re-spread Payments', 'ចែកការបង់ឡើងវិញ') }}
+            </button>
             @endcan
 
             @if(!$isEmbeddedModal)
