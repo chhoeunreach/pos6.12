@@ -152,17 +152,20 @@ class ReportController extends Controller
 
             $location_id = $request->get('location_id');
 
+            $permitted_locations = auth()->user()->permitted_locations();
             $cache_key = 'report_purchase_sell_'.$business_id.'_'.($start_date ?? 'all').'_'.($end_date ?? 'all').'_'.($location_id ?? 'all')
-                .$this->transactionUtil->locationScopeCacheSuffix(auth()->user()->permitted_locations());
+                .$this->transactionUtil->locationScopeCacheSuffix($permitted_locations);
 
-            $data = Cache::remember($cache_key, 300, function () use ($business_id, $start_date, $end_date, $location_id) {
-                $purchase_details = $this->transactionUtil->getPurchaseTotals($business_id, $start_date, $end_date, $location_id);
+            $data = Cache::remember($cache_key, 300, function () use ($business_id, $start_date, $end_date, $location_id, $permitted_locations) {
+                $purchase_details = $this->transactionUtil->getPurchaseTotals($business_id, $start_date, $end_date, $location_id, null, $permitted_locations);
 
                 $sell_details = $this->transactionUtil->getSellTotals(
                     $business_id,
                     $start_date,
                     $end_date,
-                    $location_id
+                    $location_id,
+                    null,
+                    $permitted_locations
                 );
 
                 $transaction_types = [
@@ -174,7 +177,9 @@ class ReportController extends Controller
                     $transaction_types,
                     $start_date,
                     $end_date,
-                    $location_id
+                    $location_id,
+                    null,
+                    $permitted_locations
                 );
 
                 $total_purchase_return_inc_tax = $transaction_totals['total_purchase_return_inc_tax'];

@@ -2551,11 +2551,9 @@ class TransactionUtil extends Util
                         )
                         ->leftJoinSub($payment_subquery, 'tp', 'tp.transaction_id', 'transactions.id');
 
-        //Check for permitted locations of a user
-        if(!empty($permitted_locations)) {
-                       if ($permitted_locations != 'all') {
-                $query->whereIn('transactions.location_id', $permitted_locations);
-            }
+        //Check for permitted locations of a user. An empty list means no location, not every location
+        if ($permitted_locations !== null && $permitted_locations != 'all') {
+            $query->whereIn('transactions.location_id', $permitted_locations);
         }
 
         if (! empty($start_date) && ! empty($end_date)) {
@@ -2694,11 +2692,9 @@ class TransactionUtil extends Util
                     )
                     ->leftJoinSub($payment_subquery, 'tp', 'tp.transaction_id', 'transactions.id');
 
-        //Check for permitted locations of a user
-        if(!empty($permitted_locations)) {
-            if ($permitted_locations != 'all') {
-                $query->whereIn('transactions.location_id', $permitted_locations);
-            }
+        //Check for permitted locations of a user. An empty list means no location, not every location
+        if ($permitted_locations !== null && $permitted_locations != 'all') {
+            $query->whereIn('transactions.location_id', $permitted_locations);
         }
 
         if (! empty($start_date) && ! empty($end_date)) {
@@ -4938,16 +4934,14 @@ class TransactionUtil extends Util
         ) {
         $query = Transaction::where('transactions.business_id', $business_id);
 
-        //Check for permitted locations of a user
-        if(!empty($permitted_locations)) {
-            if ($permitted_locations != 'all') {
-                //if payroll check employees's work location
-                if (in_array('payroll', $transaction_types)) {
-                    $query->leftjoin('users as u1', 'u1.id', '=', 'transactions.expense_for')
-                        ->whereIn('u1.location_id', $permitted_locations);
-                } else {
-                    $query->whereIn('transactions.location_id', $permitted_locations);
-                }
+        //Check for permitted locations of a user. An empty list means no location, not every location
+        if ($permitted_locations !== null && $permitted_locations != 'all') {
+            //if payroll check employees's work location
+            if (in_array('payroll', $transaction_types)) {
+                $query->leftjoin('users as u1', 'u1.id', '=', 'transactions.expense_for')
+                    ->whereIn('u1.location_id', $permitted_locations);
+            } else {
+                $query->whereIn('transactions.location_id', $permitted_locations);
             }
         }
 

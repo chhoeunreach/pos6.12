@@ -246,13 +246,14 @@ class HomeController extends Controller
             $business_id = request()->session()->get('user.business_id');
             $created_by = request()->user_id;
 
-            $location_scope = $this->transactionUtil->locationScopeCacheSuffix(auth()->user()->permitted_locations());
+            $permitted_locations = auth()->user()->permitted_locations();
+            $location_scope = $this->transactionUtil->locationScopeCacheSuffix($permitted_locations);
             $cache_key = "dash_totals_{$business_id}_{$start}_{$end}_{$location_id}_{$created_by}{$location_scope}";
 
-            return Cache::remember($cache_key, 120, function () use ($business_id, $start, $end, $location_id, $created_by) {
-                $purchase_details = $this->transactionUtil->getPurchaseTotals($business_id, $start, $end, $location_id, $created_by);
+            return Cache::remember($cache_key, 120, function () use ($business_id, $start, $end, $location_id, $created_by, $permitted_locations) {
+                $purchase_details = $this->transactionUtil->getPurchaseTotals($business_id, $start, $end, $location_id, $created_by, $permitted_locations);
 
-                $sell_details = $this->transactionUtil->getSellTotals($business_id, $start, $end, $location_id, $created_by);
+                $sell_details = $this->transactionUtil->getSellTotals($business_id, $start, $end, $location_id, $created_by, $permitted_locations);
 
                 $total_ledger_discount = $this->transactionUtil->getTotalLedgerDiscount($business_id, $start, $end);
 
@@ -268,7 +269,8 @@ class HomeController extends Controller
                     $start,
                     $end,
                     $location_id,
-                    $created_by
+                    $created_by,
+                    $permitted_locations
                 );
 
                 $total_purchase_inc_tax = ! empty($purchase_details['total_purchase_inc_tax']) ? $purchase_details['total_purchase_inc_tax'] : 0;
