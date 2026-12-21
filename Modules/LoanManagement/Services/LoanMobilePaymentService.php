@@ -301,10 +301,14 @@ class LoanMobilePaymentService
         if ($schema->hasTable('loans') && (! $loan || ! empty($loan->deleted_at))) {
             throw new \RuntimeException('Loan #' . $submission->loan_id . ' not found or deleted; payment not posted.');
         }
-        $customerName = $loan->customer_name_snapshot ?? null;
-        if (! $customerName && $schema->hasTable('loan_customers')) {
-            $customerName = DB::connection('mysql_loan')->table('loan_customers')->where('id', $submission->customer_id)->value('name');
+        // Prefer the linked customer's current name; the contract's saved copy can be out of date.
+        $customerName = null;
+        $customerId = (int) ($loan->customer_id ?? $submission->customer_id ?? 0);
+        if ($customerId > 0 && $schema->hasTable('loan_customers')) {
+            $customer = DB::connection('mysql_loan')->table('loan_customers')->where('id', $customerId)->first();
+            $customerName = trim((string) ($customer->khmer_name ?? '')) ?: (trim((string) ($customer->name ?? '')) ?: null);
         }
+        $customerName = $customerName ?: ($loan->customer_name_snapshot ?? null);
 
         $methodKey = $submission->payment_method === 'khqr' ? 'aba_khqr' : 'bank_transfer';
         $methodLabel = $submission->payment_method === 'khqr' ? 'ABA KHQR' : ($submission->bank_name ?: 'Bank Transfer');

@@ -45,6 +45,7 @@ class LoanManagementServiceProvider extends ServiceProvider
                 \Modules\LoanManagement\Console\SendTelegramReportsCommand::class,
                 \Modules\LoanManagement\Console\CustomerGradesCommand::class,
                 \Modules\LoanManagement\Console\AutoClosePaidLoansCommand::class,
+                \Modules\LoanManagement\Console\SyncPaymentCustomersCommand::class,
             ]);
 
             $this->app->booted(function () {

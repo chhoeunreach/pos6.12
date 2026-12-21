@@ -70,6 +70,20 @@ class LoanInstallmentListController extends Controller
         return $loanRow;
     }
 
+    /** The name to save on a new payment: the linked customer's current name, falling back to the contract's saved copy. */
+    protected function currentLoanCustomerName(object $loanRow): ?string
+    {
+        if (! empty($loanRow->customer_id) && $this->loanTableExists('loan_customers')) {
+            $customer = DB::connection('mysql_loan')->table('loan_customers')->where('id', $loanRow->customer_id)->first();
+            $name = trim((string) ($customer->khmer_name ?? '')) ?: trim((string) ($customer->name ?? ''));
+            if ($name !== '') {
+                return $name;
+            }
+        }
+
+        return $loanRow->customer_name_snapshot ?? null;
+    }
+
     protected function buildLoanPaymentCopyInfo(int $loan, object $loanRow): array
     {
         $customerRow = null;
@@ -1935,6 +1949,7 @@ class LoanInstallmentListController extends Controller
 
         $loanRow = DB::connection('mysql_loan')->table('loans')->where('id', $loan)->first();
         abort_if(! $loanRow, 404);
+        $this->attachLoanCustomerKhmerName($loanRow);
 
         $schedules = collect();
         if ($this->loanTableExists('loan_payment_schedules')) {
@@ -2188,7 +2203,7 @@ class LoanInstallmentListController extends Controller
                         'payment_type' => $isPayOff ? 'payoff' : ($isDepositPayment ? 'loan' : 'monthly'),
                         'loan_number_snapshot' => $loanRow->loan_number ?? null,
                         'customer_id' => $loanRow->customer_id ?? 0,
-                        'customer_name_snapshot' => $loanRow->customer_name_snapshot ?? null,
+                        'customer_name_snapshot' => $this->currentLoanCustomerName($loanRow),
                         'schedule_id' => $selectedScheduleId,
                         'received_by' => auth()->id(),
                         'received_by_name_snapshot' => $userName,
@@ -3284,7 +3299,7 @@ class LoanInstallmentListController extends Controller
             'payment_type' => $status === 'pay off' ? 'payoff' : 'monthly',
             'loan_number_snapshot' => $loanRow->loan_number ?? null,
             'customer_id' => $loanRow->customer_id ?? 0,
-            'customer_name_snapshot' => $loanRow->customer_name_snapshot ?? null,
+            'customer_name_snapshot' => $this->currentLoanCustomerName($loanRow),
             'schedule_id' => $scheduleRow->id,
             'received_by' => auth()->id(),
             'received_by_name_snapshot' => $userName,
@@ -6616,7 +6631,7 @@ class LoanInstallmentListController extends Controller
                     'loan_id' => $loan,
                     'customer_id' => $loanRow->customer_id ?? null,
                     'loan_number_snapshot' => $loanRow->loan_number ?? null,
-                    'customer_name_snapshot' => $loanRow->customer_name_snapshot ?? null,
+                    'customer_name_snapshot' => $this->currentLoanCustomerName($loanRow),
                     'payment_number' => $this->generateUniquePaymentNumber($loan),
                     'payment_ref_no' => $receiptNo,
                     'receipt_number' => $receiptNo,
@@ -6817,7 +6832,7 @@ class LoanInstallmentListController extends Controller
                     'loan_id' => $loan,
                     'customer_id' => $loanRow->customer_id ?? null,
                     'loan_number_snapshot' => $loanRow->loan_number ?? null,
-                    'customer_name_snapshot' => $loanRow->customer_name_snapshot ?? null,
+                    'customer_name_snapshot' => $this->currentLoanCustomerName($loanRow),
                     'payment_number' => $this->generateUniquePaymentNumber($loan),
                     'payment_ref_no' => $recNo,
                     'receipt_number' => $recNo,
