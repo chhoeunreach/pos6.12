@@ -83,9 +83,14 @@ class LoanCustomerController extends Controller
                 $q->where('c.allow_gps_tracking', (int) $request->input('allow_gps_tracking'));
             }
 
-            $perPage = (int) $request->input('per_page', 25);
-            if ($perPage <= 0 || $perPage > 1000) {
-                $perPage = 25;
+            if ($request->input('per_page') === 'all') {
+                // "All": one page large enough for every customer.
+                $perPage = 1000000;
+            } else {
+                $perPage = (int) $request->input('per_page', 25);
+                if ($perPage <= 0 || $perPage > 1000) {
+                    $perPage = 25;
+                }
             }
 
             $paginated = $q->paginate($perPage)->appends($request->query());

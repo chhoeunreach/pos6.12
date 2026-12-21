@@ -623,6 +623,7 @@
                             <option value="50" {{ request('per_page', 25) == 50 ? 'selected' : '' }}>50 {{ $lmText('entries', 'ជួរ') }}</option>
                             <option value="100" {{ request('per_page', 25) == 100 ? 'selected' : '' }}>100 {{ $lmText('entries', 'ជួរ') }}</option>
                             <option value="250" {{ request('per_page', 25) == 250 ? 'selected' : '' }}>250 {{ $lmText('entries', 'ជួរ') }}</option>
+                            <option value="all" {{ request('per_page') === 'all' ? 'selected' : '' }}>{{ $lmText('All', 'ទាំងអស់') }}</option>
                         </select>
                     </div>
 
@@ -861,6 +862,8 @@
 <script src="https://cdn.datatables.net/buttons/2.4.2/js/buttons.colVis.min.js"></script>
 
 <script>
+    var customerPerPage = String(@json((string) request('per_page', 25)));
+
     function updateCustomerPageSize(perPage) {
         var url = new URL(window.location.href);
         url.searchParams.set('per_page', perPage);
@@ -911,11 +914,12 @@
                         '  <label>' +
                         '    <span>' + @json($lmText('Show:', 'បង្ហាញ:')) + '</span>' +
                         '    <select class="form-control" onchange="window.location.href = updateCustomerPageSize(this.value)">' +
-                        '      <option value="10"' + ({{ request('per_page', 25) }} == 10 ? ' selected' : '') + '>10</option>' +
-                        '      <option value="25"' + ({{ request('per_page', 25) }} == 25 ? ' selected' : '') + '>25 (Default)</option>' +
-                        '      <option value="50"' + ({{ request('per_page', 25) }} == 50 ? ' selected' : '') + '>50</option>' +
-                        '      <option value="100"' + ({{ request('per_page', 25) }} == 100 ? ' selected' : '') + '>100</option>' +
-                        '      <option value="250"' + ({{ request('per_page', 25) }} == 250 ? ' selected' : '') + '>250</option>' +
+                        '      <option value="10"' + (customerPerPage == '10' ? ' selected' : '') + '>10</option>' +
+                        '      <option value="25"' + (customerPerPage == '25' ? ' selected' : '') + '>25 (Default)</option>' +
+                        '      <option value="50"' + (customerPerPage == '50' ? ' selected' : '') + '>50</option>' +
+                        '      <option value="100"' + (customerPerPage == '100' ? ' selected' : '') + '>100</option>' +
+                        '      <option value="250"' + (customerPerPage == '250' ? ' selected' : '') + '>250</option>' +
+                        '      <option value="all"' + (customerPerPage == 'all' ? ' selected' : '') + '>' + @json($lmText('All', 'ទាំងអស់')) + '</option>' +
                         '    </select>' +
                         '    <span>' + @json($lmText('entries', 'ជួរ')) + '</span>' +
                         '  </label>' +
