@@ -17,6 +17,9 @@ class LoanCustomerController extends Controller
     protected string $connection = 'mysql_loan';
     protected string $table = 'loan_customers';
 
+    /** Rows fetched per request when the list shows "All". */
+    protected const LAZY_BATCH_SIZE = 100;
+
     public function __construct(protected LoanCustomerService $customerService)
     {
     }
@@ -84,8 +87,8 @@ class LoanCustomerController extends Controller
             }
 
             if ($request->input('per_page') === 'all') {
-                // "All": one page large enough for every customer.
-                $perPage = 1000000;
+                // "All" loads lazily: one batch now, the rest as the user scrolls.
+                $perPage = self::LAZY_BATCH_SIZE;
             } else {
                 $perPage = (int) $request->input('per_page', 25);
                 if ($perPage <= 0 || $perPage > 1000) {
@@ -109,6 +112,16 @@ class LoanCustomerController extends Controller
                 $locations = DB::table('business_locations')->pluck('name', 'id')->all();
             }
         } catch (\Throwable $e) {}
+
+        // Lazy loader asking for the next batch of "All": send only the rows.
+        if ($request->boolean('lazy_rows') && $customers instanceof \Illuminate\Contracts\Pagination\LengthAwarePaginator) {
+            return response()->json([
+                'html' => view('loanmanagement::customers.partials.table_rows', compact('customers', 'locations'))->render(),
+                'last_item' => $customers->lastItem() ?? 0,
+                'total' => $customers->total(),
+                'has_more' => $customers->hasMorePages(),
+            ]);
+        }
 
         return view('loanmanagement::customers.index', compact('customers', 'tableExists', 'locations', 'stats'));
     }
