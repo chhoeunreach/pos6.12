@@ -923,11 +923,11 @@ class LoanInstallmentListController extends Controller
 
             $counts = $this->hasCol('status')
                 ? (clone $baseQuery)
-                    ->selectRaw('LOWER(COALESCE(status, "pending")) as st, count(*) as cnt')
-                    ->groupBy(DB::raw('LOWER(COALESCE(status, "pending"))'))
+                    ->selectRaw('LOWER(status) as st, count(*) as cnt')
+                    ->groupBy(DB::raw('LOWER(status)'))
                     ->pluck('cnt', 'st')
                     ->all()
-                : ['pending' => $statusCounts['all']];
+                : [];
 
             foreach (['pending', 'approved', 'active', 'completed', 'rejected', 'cancelled'] as $st) {
                 $statusCounts[$st] = (int) ($counts[$st] ?? 0);
@@ -993,12 +993,13 @@ class LoanInstallmentListController extends Controller
             [$text('Customer Deposit', 'ប្រាក់កក់អតិថិជន'), 'm', fn ($r) => $r->down_payment],
             [$text('Terms', 'រយៈពេល'), 'n', fn ($r) => $r->installment_count],
             [$text('Paid Terms', 'ចំនួនខែបានបង់'), 'n', fn ($r) => $r->paid_installments],
+            [$text('Remaining Terms', 'ចំនួនខែនៅសល់'), 'n', fn ($r) => max(0, $r->installment_count - $r->paid_installments)],
             [$text('Next Due', 'ថ្ងៃត្រូវបង់បន្ទាប់'), 'd', fn ($r) => $r->next_due_date],
             [$text('Principal', 'ប្រាក់ដើម'), 'm', fn ($r) => $r->principal_amount],
             [$text('Total Amount', 'ចំនួនសរុប'), 'm', fn ($r) => $r->total_amount],
             [$text('Paid', 'បានបង់'), 'm', fn ($r) => $r->paid_amount],
             [$text('Balance', 'សមតុល្យ'), 'm', fn ($r) => $r->balance_amount],
-            [$text('Progress', 'វឌ្ឍនភាព').' %', 'n', fn ($r) => $this->repaymentPercent($r)],
+            [$text('Progress', 'វឌ្ឍនភាព').' %', 'n', fn ($r) => (int) $r->repayment_percent],
             [$text('Status', 'ស្ថានភាព'), 's', fn ($r) => LoanStatus::label($r->status)],
             [$text('Location', 'សាខា'), 's', fn ($r) => $this->resolveLocationDisplay($r)],
             [$text('Collector', 'អ្នកប្រមូល'), 's', fn ($r) => $this->resolveCollectorDisplay($r)],
@@ -1060,12 +1061,12 @@ class LoanInstallmentListController extends Controller
         ]);
     }
 
-    /** Whole percent of the loan that is paid, at most 100. */
-    protected function repaymentPercent($row): int
+    /** Share the same percentage across the list, export and progress filter. */
+    protected function repaymentPercentSql(string $total, string $paid, string $balance): string
     {
-        $total = (float) ($row->total_amount > 0 ? $row->total_amount : $row->principal_amount);
-
-        return $total > 0 ? min(100, (int) round(((float) ($row->paid_amount ?? 0) / $total) * 100)) : 0;
+        return "CASE WHEN $total <= 0 THEN 0
+                     WHEN $balance <= 0 THEN 100
+                     ELSE LEAST(99, GREATEST(0, ROUND($paid * 100.0 / $total))) END";
     }
 
     protected function resolveCollectorDisplay($row): string
@@ -1141,7 +1142,7 @@ class LoanInstallmentListController extends Controller
             ? '(SELECT MIN(due_date) FROM loan_payment_schedules WHERE loan_id = l.id'.$scheduleOpenFilter.$scheduleDeletedFilter.')'
             : 'NULL';
         $paidInstallmentsExpr = $hasSchedules && $this->loanTableHasCol('loan_payment_schedules', 'status')
-            ? '(SELECT COUNT(*) FROM loan_payment_schedules WHERE loan_id = l.id AND status = "paid"'.$scheduleDeletedFilter.')'
+            ? '(SELECT COUNT(*) FROM loan_payment_schedules WHERE loan_id = l.id AND status IN ("paid", "pay off", "pay_off", "payoff", "completed")'.$scheduleDeletedFilter.')'
             : '0';
 
         $hasItems = $this->loanTableExists('loan_items')
@@ -1190,6 +1191,11 @@ class LoanInstallmentListController extends Controller
             ? 'COALESCE(l.balance_amount, GREATEST('.$totalExpr.' - '.$paidExpr.', 0))'
             : 'GREATEST('.$totalExpr.' - '.$paidExpr.', 0)';
 
+        $progressExpr = $this->repaymentPercentSql($totalExpr, $paidExpr, $balanceExpr);
+        $termsExpr = $this->hasCol('installment_count') ? 'COALESCE(l.installment_count, 0)' : '0';
+        $paidInstallmentsExpr = "CASE WHEN $totalExpr > 0 AND $balanceExpr <= 0 AND $paidExpr > 0
+            THEN $termsExpr ELSE LEAST($termsExpr, $paidInstallmentsExpr) END";
+
         $q = DB::connection('mysql_loan')->table('loans as l')
             ->when($canJoinCustomers, function ($query) {
                 $query->leftJoin('loan_customers as c', 'c.id', '=', 'l.customer_id');
@@ -1222,6 +1228,7 @@ class LoanInstallmentListController extends Controller
                 $principalExpr.' as principal_amount, '.
                 $paidExpr.' as paid_amount, '.
                 $balanceExpr.' as balance_amount, '.
+                $progressExpr.' as repayment_percent, '.
                 ($this->hasCol('status') ? 'l.status' : "'pending'").' as status, '.
                 ($this->hasCol('currency') ? 'l.currency' : "'USD'").' as currency, '.
                 ($this->hasCol('source_invoice_no') ? 'l.source_invoice_no' : 'NULL').' as source_invoice_no, '.
@@ -1247,13 +1254,11 @@ class LoanInstallmentListController extends Controller
             $statusFilter = strtolower((string) $request->status);
             if ($statusFilter === 'completed') {
                 $q->whereIn('l.status', ['completed', 'closed']);
-            } elseif ($statusFilter === 'pending') {
-                $q->where(function ($sq) {
-                    $sq->where('l.status', 'pending')->orWhereNull('l.status');
-                });
             } else {
                 $q->where('l.status', $statusFilter);
             }
+        } elseif ($request->status === 'pending') {
+            $q->whereRaw('1 = 0');
         }
         if ($request->filled('location_name')) {
             $locationFilter = (string) $request->location_name;
@@ -1292,8 +1297,6 @@ class LoanInstallmentListController extends Controller
         }
         $progressRange = self::PROGRESS_RANGES[(string) $request->input('progress', '')] ?? null;
         if ($progressRange) {
-            // The same whole percent as the Progress column.
-            $progressExpr = 'CASE WHEN '.$totalExpr.' > 0 THEN ROUND('.$paidExpr.' * 100.0 / '.$totalExpr.') ELSE 0 END';
             [$minPercent, $maxPercent] = $progressRange;
             if ($minPercent !== null) {
                 $q->whereRaw($progressExpr.' >= ?', [$minPercent]);
@@ -1500,13 +1503,25 @@ class LoanInstallmentListController extends Controller
                 }
             })
             ->addColumn('repayment_progress', function ($r) {
-                $pct = $this->repaymentPercent($r);
+                $pct = (int) $r->repayment_percent;
+                $terms = (int) $r->installment_count;
+                $paid = (int) $r->paid_installments;
+                $remaining = max(0, $terms - $paid);
+                $monthly = strtolower((string) $r->payment_frequency) === 'monthly';
+                $khmer = session('user.language', config('app.locale')) === 'km';
+                $unit = $monthly ? 'ខែ' : 'លើក';
+                $enUnit = $monthly ? 'month' : 'term';
+                $paidLabel = $khmer ? "បានបង់ $paid $unit" : "$paid $enUnit".($paid === 1 ? '' : 's').' paid';
+                $leftLabel = $khmer ? "នៅសល់ $remaining $unit" : "$remaining $enUnit".($remaining === 1 ? '' : 's').' left';
+                $details = $terms > 0
+                    ? '<div style="margin-top:4px;font-size:12px;line-height:1.6;white-space:nowrap;color:#475569"><div style="color:#047857">'.$paidLabel.'</div>'.$leftLabel.'</div>'
+                    : '';
                 $barColor = $pct >= 100 ? '#10b981' : ($pct >= 50 ? 'var(--lm-primary)' : '#f59e0b');
                 return '<div style="min-width:56px;" title="'.$pct.'% paid">
                     <div style="font-size:11px; font-weight:700; margin-bottom:3px; color:#475569; text-align:right;">'.$pct.'%</div>
                     <div style="background:#e2e8f0; border-radius:4px; height:6px; overflow:hidden;">
                         <div style="width:'.$pct.'%; background:'.$barColor.'; height:100%; border-radius:4px;"></div>
-                    </div>
+                    </div>'.$details.'
                 </div>';
             })
             ->editColumn('location_name_snapshot', function ($r) {

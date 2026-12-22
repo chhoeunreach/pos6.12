@@ -38,7 +38,7 @@ class LoanDashboardService
         $filters = $this->getFilters($request);
 
         $isRealtime = $request->boolean('realtime');
-        $cacheKey = 'loan_dashboard_data_'.($isRealtime ? 'realtime_' : '').auth()->id().'_'.md5(json_encode($filters));
+        $cacheKey = 'loan_dashboard_data_v2_'.($isRealtime ? 'realtime_' : '').auth()->id().'_'.md5(json_encode($filters));
         $ttl = $isRealtime ? 15 : 300;
 
         return Cache::remember($cacheKey, $ttl, function () use ($filters) {
@@ -562,9 +562,9 @@ class LoanDashboardService
         }
 
         $pendingLoanCount = 0;
-        if ($this->tableExists('loans')) {
+        if ($this->tableExists('loans') && $this->columnExists('loans', 'status')) {
             $pendingLoanQuery = DB::connection($this->connection)->table('loans')
-                ->whereIn('status', ['pending', 'draft', 'pending_approval']);
+                ->where('status', 'pending');
             if ($this->columnExists('loans', 'deleted_at')) {
                 $pendingLoanQuery->whereNull('deleted_at');
             }

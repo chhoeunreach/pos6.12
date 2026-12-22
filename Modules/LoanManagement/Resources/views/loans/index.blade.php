@@ -1235,7 +1235,7 @@
 
         {{-- STATUS QUICK-FILTER CARDS --}}
         <div class="lm-status-cards-grid">
-            <div class="lm-status-card status-card-all active" data-status="" title="{{ $text('Show All Installments', 'បង្ហាញកម្ចីទាំងអស់') }}">
+            <div class="lm-status-card status-card-all {{ request()->query('status') === 'pending' ? '' : 'active' }}" data-status="" title="{{ $text('Show All Installments', 'បង្ហាញកម្ចីទាំងអស់') }}">
                 <div class="lm-status-card-icon"><i class="fa fa-list-alt"></i></div>
                 <div class="lm-status-card-content">
                     <span class="lm-status-card-label">{{ $text('All Agreements', 'កិច្ចសន្យាទាំងអស់') }}</span>
@@ -1243,7 +1243,7 @@
                 </div>
                 <div class="lm-status-card-indicator"></div>
             </div>
-            <div class="lm-status-card status-card-pending" data-status="pending" title="{{ $text('Filter by Pending', 'ច្រោះតាមកំពុងរង់ចាំ') }}">
+            <div class="lm-status-card status-card-pending {{ request()->query('status') === 'pending' ? 'active' : '' }}" data-status="pending" title="{{ $text('Filter by Pending', 'ច្រោះតាមកំពុងរង់ចាំ') }}">
                 <div class="lm-status-card-icon"><i class="fa fa-clock-o"></i></div>
                 <div class="lm-status-card-content">
                     <span class="lm-status-card-label">{{ $text('Pending', 'កំពុងរង់ចាំ') }}</span>
@@ -1328,7 +1328,7 @@
                 <select id="status" class="form-control select2" style="width:100%">
                     <option value="">{{ $text('All Statuses', 'ស្ថានភាពទាំងអស់') }}</option>
                     <option value="draft">{{ $text('Draft', 'ព្រាង') }}</option>
-                    <option value="pending">{{ $text('Pending', 'កំពុងរង់ចាំ') }}</option>
+                    <option value="pending" {{ request()->query('status') === 'pending' ? 'selected' : '' }}>{{ $text('Pending', 'កំពុងរង់ចាំ') }}</option>
                     <option value="approved">{{ $text('Approved', 'បានអនុម័ត') }}</option>
                     <option value="active">{{ $text('Active', 'កំពុងដំណើរការ') }}</option>
                     <option value="completed">{{ $text('Completed', 'បានបញ្ចប់') }}</option>
@@ -1698,6 +1698,7 @@ $(document).ready(function(){
             + '    <div class="lm-mobile-loan-card-row"><span class="label">' + escapeHtml(loanListText.customer) + '</span><span class="value">' + escapeHtml(customer) + '</span></div>'
             + '    <div class="lm-mobile-loan-card-row"><span class="label">' + escapeHtml(loanListText.phone) + '</span><span class="value">' + escapeHtml(phone) + '</span></div>'
             + (product ? '    <div class="lm-mobile-loan-card-row"><span class="label">' + escapeHtml(@json($text('Product', 'ទំនិញ'))) + '</span><span class="value"><strong>' + escapeHtml(product) + '</strong>' + (row.item_price ? ' <span style="color:var(--lm-primary); font-weight:700;">(' + escapeHtml(plainText(row.item_price)) + ')</span>' : '') + '</span></div>' : '')
+            + (row.repayment_progress ? '<div class="lm-mobile-loan-card-row"><span class="label">' + escapeHtml(@json($text('Progress', 'វឌ្ឍនភាព'))) + '</span><div class="value">' + row.repayment_progress + '</div></div>' : '')
             + (nextDue ? '    <div class="lm-mobile-loan-card-row"><span class="label">' + escapeHtml(@json($text('Next Due', 'ត្រូវបង់បន្ទាប់'))) + '</span><span class="value">' + nextDue + '</span></div>' : '')
             + '    <div class="lm-mobile-loan-card-row"><span class="label">' + escapeHtml(loanListText.location) + '</span><span class="value">' + escapeHtml(location) + '</span></div>'
             + '    <div class="lm-mobile-loan-card-row"><span class="label">' + escapeHtml(loanListText.collector) + '</span><span class="value">' + escapeHtml(collector) + '</span></div>'
