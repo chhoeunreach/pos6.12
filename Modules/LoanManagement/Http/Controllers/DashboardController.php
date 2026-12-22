@@ -3199,9 +3199,14 @@ class DashboardController extends Controller
             $query->whereNull('li.deleted_at');
         }
 
+        $driver = DB::connection('mysql_loan')->getDriverName();
+        $groupConcat = $driver === 'sqlite'
+            ? 'GROUP_CONCAT(DISTINCT NULLIF(TRIM('.$productExpr.'), ""), " | ")'
+            : 'GROUP_CONCAT(DISTINCT NULLIF(TRIM('.$productExpr.'), "") ORDER BY li.id SEPARATOR " | ")';
+
         $products = $query
             ->selectRaw('li.loan_id')
-            ->selectRaw('GROUP_CONCAT(DISTINCT NULLIF(TRIM('.$productExpr.'), "") ORDER BY li.id SEPARATOR " | ") as product_name')
+            ->selectRaw($groupConcat.' as product_name')
             ->groupBy('li.loan_id')
             ->pluck('product_name', 'loan_id');
 
@@ -5427,13 +5432,13 @@ class DashboardController extends Controller
         $validated = $request->validate([
             'month' => 'nullable|date_format:Y-m|before_or_equal:'.now()->format('Y-m'),
             'format' => 'nullable|in:html,csv',
-            'location_id' => 'nullable|string|max:255',
+            'location_id' => 'nullable|max:255',
             'search' => 'nullable|string|max:100',
             'per_page' => 'nullable|integer|in:25,50,100',
         ]);
         $month = $validated['month'] ?? now()->format('Y-m');
         $rawLoc = trim((string) ($validated['location_id'] ?? ''));
-        $parsedLoc = $rawLoc !== '' ? $this->loanReportLocationFilter($rawLoc) : [];
+        $parsedLoc = $rawLoc !== '' ? $this->parseYearlyLocationFilter($rawLoc) : [];
         $resolvedLocationId = (int) ($parsedLoc['loan_location_id'] ?? $parsedLoc['legacy_id'] ?? 0);
         $filters = [
             'month' => $month,

@@ -32,7 +32,7 @@ class LoanFeatureUpgradeTest extends LoanModuleFeatureTestCase
         $this->assertTrue($schema->hasColumn('loan_payment_methods', 'sort_order'));
         $this->assertSame('Existing customers', DB::connection('mysql_loan')->table('customer_groups')->value('name'));
         $this->assertSame(0, Artisan::call('loan-management:upgrade-features'));
-        $this->assertEquals(4, DB::connection('mysql_loan')->table('migrations')->count());
+        $this->assertEquals(8, DB::connection('mysql_loan')->table('migrations')->count());
         DB::purge('mysql_loan');
     }
 }

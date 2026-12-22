@@ -103,6 +103,8 @@
         transition: all 0.15s;
     }
     .lm-btn-nav:hover { background: rgba(255, 255, 255, 0.2); color: #fff; text-decoration: none; }
+    .lm-btn-modal-close:hover { background: rgba(239, 68, 68, 0.35); border-color: rgba(239, 68, 68, 0.5); }
+    .lm-btn-modal-refresh:hover { background: rgba(59, 130, 246, 0.35); border-color: rgba(59, 130, 246, 0.5); }
 
     .lm-edit-feedback {
         display: none;
@@ -697,6 +699,60 @@
         to { opacity: 1; transform: scale(1); }
     }
 
+    /* ===== Safe Area & Professional Form Optimization ===== */
+    .lm-pro-edit-wrap {
+        --lm-safe-top: env(safe-area-inset-top, 0px);
+        --lm-safe-bottom: env(safe-area-inset-bottom, 0px);
+        --lm-safe-left: env(safe-area-inset-left, 0px);
+        --lm-safe-right: env(safe-area-inset-right, 0px);
+        max-width: 100%;
+        overflow-x: clip; /* clip (not hidden) so sticky header keeps working */
+        scroll-padding-top: 60px;
+    }
+    html { scroll-padding-top: 60px; }
+    /* Sticky header keeps title + nav buttons always reachable while scrolling */
+    .lm-pro-edit-header {
+        position: sticky;
+        top: 0;
+        padding-left: calc(18px + var(--lm-safe-left));
+        padding-right: calc(18px + var(--lm-safe-right));
+        padding-top: calc(8px + var(--lm-safe-top));
+    }
+    .lm-pro-edit-body {
+        padding-left: calc(14px + var(--lm-safe-left));
+        padding-right: calc(14px + var(--lm-safe-right));
+        padding-bottom: calc(12px + var(--lm-safe-bottom));
+    }
+    .lm-pro-footer {
+        padding-left: calc(16px + var(--lm-safe-left));
+        padding-right: calc(16px + var(--lm-safe-right));
+        padding-bottom: calc(8px + var(--lm-safe-bottom));
+    }
+
+    /* Validation & control state safety */
+    .lm-control.is-invalid { border-color: #ef4444 !important; background: #fff7f7; }
+    .lm-control.is-invalid:focus { border-color: #ef4444; box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.15); }
+    .lm-field-error-msg { display: block; color: #b91c1c; font-size: 10px; font-weight: 600; margin-top: 2px; line-height: 1.3; }
+    .lm-control:disabled { background: #f1f5f9; color: #94a3b8; cursor: not-allowed; }
+    .lm-control:focus-visible { outline: 2px solid rgba(37, 99, 235, 0.45); outline-offset: 1px; }
+
+    /* Touch-friendly targets (tablets / phones) */
+    @media (pointer: coarse) {
+        .lm-control { height: 38px; font-size: 13px; }
+        .lm-btn-nav { padding: 8px 12px; }
+        .lm-pro-footer .lm-btn { min-height: 40px; }
+    }
+
+    /* Small screens */
+    @media (max-width: 575px) {
+        .lm-top-strip { grid-template-columns: 1fr; }
+        .lm-grid-2, .lm-grid-3, .lm-grid-4 { grid-template-columns: 1fr; }
+        .lm-pro-edit-header { flex-direction: column; align-items: stretch; gap: 8px; }
+        .lm-pro-edit-header-right { flex-wrap: wrap; justify-content: flex-end; }
+        .lm-pro-footer-actions { flex-direction: column; align-items: stretch; }
+        .lm-pro-footer-actions .lm-btn { width: 100%; justify-content: center; }
+    }
+
     @media (max-width: 991px) {
         .lm-top-strip { grid-template-columns: 1fr 1fr; }
         .lm-grid-workspace { grid-template-columns: 1fr; }
@@ -789,7 +845,7 @@
         </div>
         <div class="lm-pro-edit-header-right">
             @if(Route::has('loan-management.loans.view'))
-                <a href="{{ route('loan-management.loans.view', $loanRow->id) }}" class="lm-btn-nav" title="View agreement">
+                <a href="{{ route('loan-management.loans.view', $loanRow->id) }}" class="lm-btn-nav lm-edit-leave-guard" title="View agreement">
                     <i class="fa fa-eye"></i> {{ $lmText('View Agreement', 'មើលកិច្ចសន្យា') }}
                 </a>
             @endif
@@ -798,9 +854,20 @@
                     <i class="fa fa-print"></i> {{ $lmText('Print', 'បោះពុម្ព') }}
                 </a>
             @endif
-            <a href="{{ route('loan-management.loans') }}" class="lm-btn-nav" title="Back to installments list">
+            <a href="{{ route('loan-management.loans') }}" id="lmEditBack" class="lm-btn-nav lm-edit-leave-guard" title="Back to installments list">
                 <i class="fa fa-arrow-left"></i> {{ $lmText('Back', 'ត្រឡប់ក្រោយ') }}
             </a>
+            @if($isEmbeddedModal)
+                <button type="button" class="lm-btn-nav lm-btn-modal-refresh" id="lmEditRefreshBlock"
+                        data-refresh-url="{{ request()->fullUrl() }}"
+                        title="{{ $lmText('Reload this block with fresh data', 'ផ្ទុកឡើងវិញ') }}">
+                    <i class="fa fa-refresh"></i> {{ $lmText('Refresh Block', 'ផ្ទុកឡើងវិញ') }}
+                </button>
+                <button type="button" class="lm-btn-nav lm-btn-modal-close" id="lmEditCloseModal"
+                        title="{{ $lmText('Close', 'បិទ') }}">
+                    <i class="fa fa-times"></i> {{ $lmText('Close', 'បិទ') }}
+                </button>
+            @endif
         </div>
     </div>
 
@@ -1467,6 +1534,9 @@
                     <i class="fa fa-clock-o" style="color: #6366f1;"></i>
                     <span>{{ $lmText('Monthly Est:', 'បង់ប្រចាំខែ:') }} <strong id="wizSummaryMonthly">$0.00</strong></span>
                 </span>
+                <span class="lm-pro-footer-pill" title="{{ $lmText('Fields marked with * are required', 'ប្រអប់ដែលមាន * គឺជាចាំបាច់') }}">
+                    <span class="lm-req">*</span> {{ $lmText('Required', 'ចាំបាច់') }}
+                </span>
             </div>
             <div class="lm-pro-footer-actions">
                 <button type="button" class="lm-btn lm-btn-secondary" id="wizBtnPreviewSchedule">
@@ -1475,7 +1545,7 @@
                 <button type="submit" class="lm-btn lm-btn-primary" id="wizBtnSubmit">
                     <i class="fa fa-save"></i> {{ $lmText('Save Changes & Update', 'រក្សាទុក & កែប្រែកម្ចី') }}
                 </button>
-                <a href="{{ route('loan-management.loans') }}" class="lm-btn lm-btn-outline">
+                <a href="{{ route('loan-management.loans') }}" id="lmEditCancel" class="lm-btn lm-btn-outline lm-edit-leave-guard">
                     {{ $lmText('Cancel', 'បោះបង់') }}
                 </a>
             </div>
@@ -1532,6 +1602,117 @@
 <script src="{{ asset('js/loan-deposit-payments.js') }}?v={{ filemtime(public_path('js/loan-deposit-payments.js')) }}"></script>
 <script>
 (function ($) {
+    // --- Modal Close / Refresh Block buttons (Dashboard & modal contexts) ---
+    var dashboardFrame = window.frameElement && window.frameElement.classList.contains('lm-dashboard-edit');
+    function closeDashboardEditor() {
+        window.parent.jQuery(window.frameElement).closest('.view_modal').modal('hide');
+    }
+    if (dashboardFrame) {
+        $('#lmEditBack, #lmEditCancel').removeClass('lm-edit-leave-guard').on('click', function (event) {
+            event.preventDefault();
+            closeDashboardEditor();
+        });
+    }
+    var $lmCloseBtn = $('#lmEditCloseModal');
+    var $lmRefreshBtn = $('#lmEditRefreshBlock');
+    if ($lmCloseBtn.length || $lmRefreshBtn.length) {
+        function lmModalTopWindow() {
+            try {
+                if (window.parent && window.parent !== window && window.parent.document) return window.parent;
+            } catch (e) {}
+            return window;
+        }
+
+        $lmCloseBtn.on('click', function () {
+            if (dashboardFrame) return closeDashboardEditor();
+            if (window.lmConfirmEditLeave && !window.lmConfirmEditLeave()) return;
+            var top = lmModalTopWindow();
+            var $modal = (top.jQuery || top.$) ? (top.jQuery || top.$)('.view_modal') : $();
+            if ($modal.length && $modal.modal) {
+                $modal.modal('hide');
+            } else {
+                window.location.href = "{{ route('loan-management.loans') }}";
+            }
+        });
+
+        $lmRefreshBtn.on('click', function () {
+            if (window.lmConfirmEditLeave && !window.lmConfirmEditLeave()) return;
+            var $btn = $(this);
+            var top = lmModalTopWindow();
+            var inIframe = top !== window;
+            var refreshUrl = $btn.data('refresh-url') || window.location.href;
+            var sep = refreshUrl.indexOf('?') === -1 ? '?' : '&';
+            var freshUrl = refreshUrl + sep + '_lm_ts=' + Date.now();
+
+            if (inIframe) {
+                window.location.replace(freshUrl);
+                return;
+            }
+
+            // AJAX-injected modal: re-fetch and swap in place.
+            $btn.prop('disabled', true).find('i').addClass('fa-spin');
+            $.ajax({ url: freshUrl, dataType: 'html' })
+                .done(function (html) {
+                    var $modal = $('.view_modal');
+                    if ($modal.length) { $modal.html(html); }
+                    else { window.location.replace(freshUrl); }
+                })
+                .fail(function () {
+                    $btn.prop('disabled', false).find('i').removeClass('fa-spin');
+                });
+        });
+    }
+    // --- End Modal Close / Refresh Block ---
+
+    // --- Professional Form Safety: unsaved-changes guard + 422 field highlighting ---
+    (function ($) {
+        var $form = $('#wizEditForm');
+        if (!$form.length) return;
+
+        window.lmEditFormDirty = false;
+        window.lmConfirmEditLeave = function () {
+            if (!window.lmEditFormDirty) return true;
+            return window.confirm('{{ $lmText('You have unsaved changes. Leave without saving?', 'អ្នកមានការកែប្រែដែលមិនទាន់រក្សាទុក។ ចាកចេញដោយមិនរក្សាទុកទេ?') }}');
+        };
+
+        window.addEventListener('beforeunload', function (e) {
+            if (!window.lmEditFormDirty) return;
+            e.preventDefault();
+            e.returnValue = '';
+        });
+
+        $form.on('input change', 'input, select, textarea', function () {
+            window.lmEditFormDirty = true;
+            $(this).removeClass('is-invalid');
+            $(this).closest('.lm-field').find('.lm-field-error-msg').remove();
+        });
+
+        // Guard links that navigate away from the form (Cancel / Back / View Agreement)
+        $(document).on('click', '.lm-edit-leave-guard', function (e) {
+            if (window.lmEditFormDirty && !window.lmConfirmEditLeave()) e.preventDefault();
+        });
+
+        // Highlight server-side (422) validation errors on their exact fields
+        window.lmHighlightFormErrors = function (errors) {
+            $form.find('.is-invalid').removeClass('is-invalid');
+            $form.find('.lm-field-error-msg').remove();
+            var $first = null;
+            $.each(errors || {}, function (field, messages) {
+                var $el = $form.find('[name="' + field + '"]');
+                if (!$el.length) return;
+                $el.addClass('is-invalid');
+                var $field = $el.closest('.lm-field');
+                if ($field.length && !$field.find('.lm-field-error-msg').length) {
+                    $('<span class="lm-field-error-msg"></span>').text((messages && messages[0]) || '').appendTo($field);
+                }
+                if (!$first) $first = $el;
+            });
+            if ($first && $first.length) {
+                try { $first[0].scrollIntoView({ behavior: 'smooth', block: 'center' }); $first.trigger('focus'); } catch (e) {}
+            }
+        };
+    })(jQuery);
+    // --- End Professional Form Safety ---
     var wizUrls = {
         productBySerial: "{{ route('loan-management.loans.ajax.product-by-serial') }}",
         scanIdCard: "{{ route('loan-management.loans.edit.scan-id-card', ['loan' => $loanRow->id]) }}",
@@ -2343,6 +2524,12 @@
                     return;
                 }
                 var msg = (res && res.message) || '{{ $lmText('Installment updated successfully.', 'កម្ចីត្រូវបានកែប្រែដោយជោគជ័យ។') }}';
+                window.lmEditFormDirty = false;
+                if (dashboardFrame) {
+                    closeDashboardEditor();
+                    if (window.parent.toastr) window.parent.toastr.success(msg);
+                    return;
+                }
                 wizShowEditFeedback('success', msg);
                 if (window.toastr) toastr.success(msg);
                 wizEditRecalcTotals();
@@ -2362,6 +2549,7 @@
                 if (xhr && xhr.status === 422 && json && json.errors) {
                     var errors = json.errors;
                     msg = errors[Object.keys(errors)[0]][0] || msg;
+                    if (window.lmHighlightFormErrors) window.lmHighlightFormErrors(errors);
                 } else if (json && json.message) {
                     msg = json.message;
                 }

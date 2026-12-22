@@ -811,6 +811,7 @@
         }
 
         initCustomerLazyLoad();
+        initCustomerLiveSearch();
     });
 
     // "All": fetch the next batch of rows when the loader nears the screen, until every customer is shown.
@@ -895,6 +896,51 @@
                 loadNext();
             }
         }
+    }
+
+    // Professional live search: debounce the text filters and auto-apply while typing,
+    // restoring focus + caret after the reload so the user can keep typing.
+    function initCustomerLiveSearch() {
+        var $form = $('#loanCustomersFilterForm');
+        if (!$form.length) {
+            return;
+        }
+        var $textInputs = $form.find('input[type="text"]');
+        var timer = null;
+        var DEBOUNCE_MS = 450;
+        var FOCUS_KEY = 'lm_cust_live_search_focus';
+
+        // Restore focus + caret to the field that triggered the last live search.
+        try {
+            var fieldName = sessionStorage.getItem(FOCUS_KEY);
+            if (fieldName) {
+                sessionStorage.removeItem(FOCUS_KEY);
+                var $restore = $form.find('input[name="' + fieldName + '"]');
+                if ($restore.length) {
+                    $restore.trigger('focus');
+                    var len = ($restore.val() || '').length;
+                    try { $restore[0].setSelectionRange(len, len); } catch (e) {}
+                }
+            }
+        } catch (e) {}
+
+        if (!$textInputs.length) {
+            return;
+        }
+
+        $textInputs.on('input', function () {
+            var $source = $(this);
+            clearTimeout(timer);
+            timer = setTimeout(function () {
+                try { sessionStorage.setItem(FOCUS_KEY, $source.attr('name')); } catch (e) {}
+                $form.trigger('submit');
+            }, DEBOUNCE_MS);
+        });
+
+        // A manual submit (Enter / Apply button) cancels any pending debounce.
+        $form.on('submit', function () {
+            clearTimeout(timer);
+        });
     }
 </script>
 @endsection

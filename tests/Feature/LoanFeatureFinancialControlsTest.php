@@ -178,6 +178,17 @@ class LoanFeatureFinancialControlsTest extends TestCase
             'amount_paid' => 40, 'paid_amount' => 40, 'amount_balance' => 70, 'balance_amount' => 70, 'status' => 'partial',
         ]);
         DB::connection('mysql_loan')->table('loans')->update(['paid_amount' => 40, 'balance_amount' => 70]);
+        DB::connection('mysql_loan')->table('loan_payments')->insert([
+            'loan_id' => 1,
+            'customer_id' => 1,
+            'amount' => 40,
+            'total_paid' => 40,
+            'total_paid_base' => 40,
+            'status' => 'confirmed',
+            'payment_type' => 'installment',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
         $this->settle(['settlement_amount' => 60]);
         $this->assertEquals(100, DB::connection('mysql_loan')->table('loans')->value('paid_amount'));
         $this->assertEquals(100, DB::connection('mysql_loan')->table('loan_payment_schedules')->value('amount_paid'));

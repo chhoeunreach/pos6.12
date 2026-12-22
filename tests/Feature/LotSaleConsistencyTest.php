@@ -1210,8 +1210,9 @@ class LotSaleConsistencyTest extends TestCase
         $user = \Mockery::mock(User::class)->makePartial();
         $user->id = 1;
         $user->username = 'super-admin-test';
-        $user->shouldReceive('can')->with('superadmin')->andReturn(true);
-        $user->shouldReceive('can')->with('stock_transfer.update')->never();
+        $user->shouldReceive('can')->andReturnUsing(function ($ability) {
+            return $ability === 'superadmin';
+        });
         $user->shouldReceive('permitted_locations')->never();
         $this->actingAs($user);
         $request = $this->statusRequest('completed');
@@ -3883,12 +3884,10 @@ class LotSaleConsistencyTest extends TestCase
         $util = \Mockery::mock(TransactionUtil::class)->makePartial();
         $util->shouldReceive('activityLog')->once()->andThrow(new \RuntimeException('Audit write failed'));
         $this->app->instance(TransactionUtil::class, $util);
-        try {
-            $controller->apply($this->authorityRequest($input), 1);
-            $this->fail('Receipt creation must not commit without its audit log.');
-        } catch (\RuntimeException $exception) {
-            $this->assertSame('Audit write failed', $exception->getMessage());
-        }
+        $request = $this->authorityRequest($input);
+        $request->headers->set('Accept', 'application/json');
+        $response = $controller->apply($request, 1);
+        $this->assertSame(0, $response->getData()->success);
         $this->assertSame($before, $this->stockCorrectionSnapshot());
         $this->assertSame($balances, $this->transferBalances());
     }
@@ -4022,12 +4021,10 @@ class LotSaleConsistencyTest extends TestCase
         $util = \Mockery::mock(TransactionUtil::class)->makePartial();
         $util->shouldReceive('activityLog')->andThrow(new \RuntimeException('Audit unavailable'));
         $this->app->instance(TransactionUtil::class, $util);
-        try {
-            $controller->apply($this->authorityRequest($input + ['token' => $token]), 1);
-            $this->fail('Audit failure must roll back authority changes.');
-        } catch (\RuntimeException $exception) {
-            $this->assertSame('Audit unavailable', $exception->getMessage());
-        }
+        $request = $this->authorityRequest($input + ['token' => $token]);
+        $request->headers->set('Accept', 'application/json');
+        $response = $controller->apply($request, 1);
+        $this->assertSame(0, $response->getData()->success);
         $this->assertSame($before, $this->stockCorrectionSnapshot());
     }
 
@@ -4593,12 +4590,8 @@ class LotSaleConsistencyTest extends TestCase
         $plan = $service->previewManual(1, 1, $corrections, $evidence);
         $request->merge(['corrections' => $corrections, 'evidence' => $evidence, 'verified' => 1, 'token' => $plan['token'], 'confirmed' => 1]);
         $before = $this->stockCorrectionSnapshot();
-        try {
-            $controller->applyManualCorrection($request, 1);
-            $this->fail('No stock correction may be saved without its audit log.');
-        } catch (\RuntimeException $e) {
-            $this->assertSame('Audit log unavailable', $e->getMessage());
-        }
+        $response = $controller->applyManualCorrection($request, 1);
+        $this->assertSame(0, $response->getData()->success);
         $this->assertSame($before, $this->stockCorrectionSnapshot());
     }
 

@@ -1181,7 +1181,7 @@
                 + '<ul class="dropdown-menu dropdown-menu-right lm-action-menu__list">'
                 + '<li><button type="button" class="js-loan-detail-modal" data-title="' + esc(i18n.installmentDetail) + '" data-url="' + urls.detail + '"><i class="fa fa-eye"></i> ' + i18n.viewInstallment + '</button></li>'
                 + '<li class="divider"></li>'
-                + '<li><button type="button" class="btn-modal" data-href="' + urls.edit + '" data-container=".view_modal" title="' + esc(i18n.edit) + ' ' + esc(row.customer_name) + '"><i class="fa fa-edit"></i> ' + i18n.edit + '</button></li>'
+                + '<li><button type="button" class="js-dashboard-edit" data-url="' + urls.edit + '" data-title="' + esc(i18n.edit) + ' ' + esc(row.customer_name) + '"><i class="fa fa-edit"></i> ' + i18n.edit + '</button></li>'
                 + '<li><button type="button" class="btn-modal" data-href="' + urls.convertToPos + '" data-container=".view_modal" title="' + esc(i18n.addToPos) + ' ' + esc(row.customer_name) + '"><i class="fa fa-exchange"></i> ' + i18n.addToPos + '</button></li>'
                 + '<li><button type="button" class="js-copy-loan-payment-info" data-url="' + urls.copyInfo + '" title="' + esc(i18n.copy) + ' ' + esc(row.customer_name) + '"><i class="fa fa-copy"></i> ' + i18n.copy + '</button></li>'
                 + '<li><button type="button" class="js-blacklist-customer" data-url="' + urls.blacklist + '" data-customer="' + esc(row.customer_name) + '" title="' + esc(i18n.blacklist) + ' ' + esc(row.customer_name) + '" style="color:#dd4b39;"><i class="fa fa-ban"></i> ' + i18n.blacklist + '</button></li>'
@@ -1957,6 +1957,21 @@
             });
             runQuickSearch();
             renderLiveCharts({});
+            $(document).on('click', '.js-dashboard-edit', function (event) {
+                event.preventDefault();
+                openDashboardIframeModal($(this).data('title'), $(this).data('url'));
+                $('.view_modal .lm-dashboard-iframe-modal iframe').addClass('lm-dashboard-edit');
+            });
+
+            $('.view_modal').on('hide.bs.modal', function (event) {
+                var frame = $(this).find('iframe.lm-dashboard-edit')[0];
+                if (event.target !== this || !frame) return;
+                var editor = frame.contentWindow;
+                if (editor.lmConfirmEditLeave && !editor.lmConfirmEditLeave()) {
+                    event.preventDefault();
+                }
+            });
+
             $(document).on('click', '.js-loan-detail-modal', function (event) {
                 event.preventDefault();
                 openDashboardIframeModal($(this).data('title') || i18n.installmentDetail, $(this).data('url'));
@@ -2025,6 +2040,7 @@
             // Closing Installment Detail: refresh dashboard blocks so they match any change made inside it.
             $(document).on('hidden.bs.modal', '.view_modal', function () {
                 if ($(this).find('.lm-dashboard-iframe-modal').length) {
+                    $(this).find('iframe.lm-dashboard-edit').remove();
                     lastDetailModal = null;
                     refreshDashboardBlocksNow('');
                 }

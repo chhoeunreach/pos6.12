@@ -774,10 +774,20 @@ class LoanPaymentController extends Controller
         }
         if (Schema::connection($this->connection)->hasTable('loan_payment_details')
             && Schema::connection($this->connection)->hasColumn('loan_payment_details', 'reference_number')) {
-            $candidates[] = "(SELECT GROUP_CONCAT(DISTINCT NULLIF(pd.reference_number, '') SEPARATOR ', ') FROM loan_payment_details pd WHERE pd.payment_id = p.id)";
+            $driver = DB::connection($this->connection)->getDriverName();
+            $groupConcat = $driver === 'sqlite'
+                ? "GROUP_CONCAT(DISTINCT NULLIF(pd.reference_number, ''))"
+                : "GROUP_CONCAT(DISTINCT NULLIF(pd.reference_number, '') SEPARATOR ', ')";
+            $candidates[] = "(SELECT {$groupConcat} FROM loan_payment_details pd WHERE pd.payment_id = p.id)";
         }
 
-        return empty($candidates) ? 'NULL' : 'COALESCE('.implode(', ', $candidates).')';
+        if (empty($candidates)) {
+            return 'NULL';
+        }
+
+        return count($candidates) === 1
+            ? $candidates[0]
+            : 'COALESCE('.implode(', ', $candidates).')';
     }
 
     protected function paymentRow(int $payment)
@@ -819,7 +829,7 @@ class LoanPaymentController extends Controller
             $downPaymentChange += $newAmount;
             $scheduleId = null;
         } elseif ($touchesSchedules($newType)) {
-            $allocation = app(\Modules\LoanManagement\Services\LoanScheduleAllocationService::class)
+            $allocation = $this->scheduleAllocationService()
                 ->allocatePaymentToSchedules($loanId, $newAmount, $paidAt, $newScheduleId);
 
             $applied = round((float) ($allocation['applied_total'] ?? 0), 2);
@@ -971,7 +981,21 @@ class LoanPaymentController extends Controller
 
     protected function refreshLoanTotals(int $loanId): void
     {
-        app(\Modules\LoanManagement\Services\LoanScheduleAllocationService::class)->refreshLoanTotals($loanId);
+        $this->scheduleAllocationService()->refreshLoanTotals($loanId);
+    }
+
+    /**
+     * Resolve the schedule allocation service bound to this controller's connection so
+     * allocation/refresh stay on the same database (defaults to 'mysql_loan'; isolated
+     * test connections override $connection and are honoured here).
+     */
+    protected function scheduleAllocationService(): \Modules\LoanManagement\Services\LoanScheduleAllocationService
+    {
+        $service = app(\Modules\LoanManagement\Services\LoanScheduleAllocationService::class);
+        if (method_exists($service, 'setConnection')) {
+            $service->setConnection($this->connection);
+        }
+        return $service;
     }
 
     protected function lastPaymentAmount(int $loanId): ?float

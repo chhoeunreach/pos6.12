@@ -718,7 +718,7 @@ class StockTransferController extends Controller
      */
     protected function reconciliationTransfer(Request $request, int $id): Transaction
     {
-        $isSuperAdmin = $this->isEnvAdministrator();
+        $isSuperAdmin = $this->isEnvAdministrator() || (bool) $request->user()?->can('superadmin');
         abort_unless($isSuperAdmin || $request->user()->can('stock_transfer.update'), 403);
         $businessId = (int) $request->session()->get('user.business_id');
         $transfer = Transaction::where('business_id', $businessId)->where('type', 'sell_transfer')->findOrFail($id);

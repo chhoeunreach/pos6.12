@@ -14,6 +14,17 @@ class LoanScheduleAllocationService
     protected string $conn = 'mysql_loan';
 
     /**
+     * Override the database connection used by this service. Defaults to 'mysql_loan';
+     * controllers that operate on an alternate connection (e.g. isolated test
+     * connections) should call this so allocation stays on the same connection.
+     */
+    public function setConnection(string $conn): static
+    {
+        $this->conn = $conn;
+        return $this;
+    }
+
+    /**
      * Allocate a payment amount sequentially across open schedules (including 'overdue'),
      * computing Penalty -> Interest -> Principal breakdown for reporting and P&L.
      */
@@ -40,8 +51,11 @@ class LoanScheduleAllocationService
         $hasDueDate = Schema::connection($this->conn)->hasColumn('loan_payment_schedules', 'due_date');
 
         $query = DB::connection($this->conn)->table('loan_payment_schedules')
-            ->where('loan_id', $loanId)
-            ->whereIn('status', self::OPEN_SCHEDULE_STATUSES);
+            ->where('loan_id', $loanId);
+
+        if (Schema::connection($this->conn)->hasColumn('loan_payment_schedules', 'status')) {
+            $query->whereIn('status', self::OPEN_SCHEDULE_STATUSES);
+        }
 
         if ($hasDeletedAt) {
             $query->whereNull('deleted_at');
@@ -210,8 +224,11 @@ class LoanScheduleAllocationService
                 $hasScheduleBalance = true;
             }
 
-            $nextSchedule = (clone $scheduleBalanceQuery)
-                ->whereIn('status', self::OPEN_SCHEDULE_STATUSES)
+            $nextScheduleQuery = clone $scheduleBalanceQuery;
+            if (Schema::connection($this->conn)->hasColumn('loan_payment_schedules', 'status')) {
+                $nextScheduleQuery->whereIn('status', self::OPEN_SCHEDULE_STATUSES);
+            }
+            $nextSchedule = $nextScheduleQuery
                 ->orderBy(Schema::connection($this->conn)->hasColumn('loan_payment_schedules', 'due_date') ? 'due_date' : 'id')
                 ->orderBy('id')
                 ->first();
