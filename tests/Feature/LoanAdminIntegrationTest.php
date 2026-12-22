@@ -172,6 +172,33 @@ class LoanAdminIntegrationTest extends TestCase
         }
     }
 
+    public function testAdminReportRefreshReturnsFilteredLedgersAndExportUrl(): void
+    {
+        $controller = new class extends DashboardController {
+            protected function adminLoanYearRows(array $filters): array
+            {
+                return [];
+            }
+
+            protected function adminLoanRows(array $rows, array $filters): array
+            {
+                return [['year' => $filters['start_year']] + app(\Modules\LoanManagement\Services\Reports\AdminInstallmentSummaryService::class)->emptyRow()];
+            }
+
+            protected function adminLoanMonthlyRows(array $filters): array
+            {
+                return [['month' => 3] + $this->adminLoanRows([], $filters)[0]];
+            }
+        };
+        $request = Request::create('/', 'GET', ['date_from' => '2026-03-01', 'date_to' => '2026-03-31']);
+        $request->headers->set('Accept', 'application/json');
+        $data = $controller->adminLoan($request)->getData(true);
+        $this->assertSame(2026, $data['adminRows'][0]['year']);
+        $this->assertSame(3, $data['adminMonthlyRows'][0]['month']);
+        $this->assertSame('2026-03-01', $data['adminLoanFilterPayload']['date_from']);
+        $this->assertStringContainsString('date_to=2026-03-31', $data['exportUrl']);
+    }
+
     public function testAdminInstallmentKeepsOriginalLayoutAndReportControls(): void
     {
         auth()->setUser(new class(['id' => 1, 'name' => 'Test Staff']) extends GenericUser implements \Illuminate\Contracts\Auth\Access\Authorizable {

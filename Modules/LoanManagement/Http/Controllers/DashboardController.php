@@ -1482,6 +1482,13 @@ class DashboardController extends Controller
         $filters = $this->yearlySummaryFilters($request);
         $payload = ['adminRows' => $this->adminLoanRows($this->adminLoanYearRows($filters), $filters)];
         $payload['adminMonthlyRows'] = $this->adminLoanMonthlyRows($filters);
+        if ($request->wantsJson()) {
+            $data = \Modules\LoanManagement\Helpers\AdminLoanReport::data($payload, $filters);
+            $data['exportUrl'] = route('loan-management.admin-loan.export', $data['adminLoanFilterPayload']);
+
+            return response()->json($data);
+        }
+
         $payload['adminTotals'] = $this->adminLoanTotals($payload['adminRows']);
 
         return view('loanmanagement::admin_loan.index', [

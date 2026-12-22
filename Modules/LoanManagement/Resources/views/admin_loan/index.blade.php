@@ -27,91 +27,8 @@
     $systemLegalName = $businessSettings['legal_name'] ?: 'NTL CO., LTD';
     $systemCompanyAddress = $businessSettings['company_address'] ?: 'Phnom Penh, Cambodia';
     $systemCompanyPhone = $businessSettings['company_phone'] ?: '+855 23 888 999';
-    $adminRows = collect($payload['adminRows'] ?? [])->sortBy('year')->map(function ($row) {
-        return [
-            'id' => (string) $row['year'],
-            'year' => (int) $row['year'],
-            'registered' => [
-                'customers' => (int) ($row['registered']['customers'] ?? 0),
-                'loanAmount' => (float) ($row['registered']['loan_amount'] ?? 0),
-                'interest' => (float) ($row['registered']['interest'] ?? 0),
-                'totalInterest' => (float) ($row['registered']['total_interest'] ?? 0),
-            ],
-            'generalPaid' => [
-                'principalPaid' => (float) ($row['general_paid']['principal_paid'] ?? 0),
-                'interestPaid' => (float) ($row['general_paid']['interest_paid'] ?? 0),
-                'interestDeducted' => (float) ($row['general_paid']['interest_deducted'] ?? 0),
-                'penaltiesReceived' => (float) ($row['general_paid']['penalties_received'] ?? 0),
-            ],
-            'paidOff' => [
-                'settledCustomers' => (int) ($row['paid_off']['settled_customers'] ?? 0),
-                'settledPrincipal' => (float) ($row['paid_off']['settled_principal'] ?? 0),
-                'settledInterest' => (float) ($row['paid_off']['settled_interest'] ?? 0),
-                'settledPenalties' => (float) ($row['paid_off']['settled_penalties'] ?? 0),
-                'prepaymentDiscount' => (float) ($row['paid_off']['prepayment_discount'] ?? 0),
-            ],
-            'activeOngoing' => [
-                'activeCustomers' => (int) ($row['active']['active_customers'] ?? 0),
-                'activePrincipal' => (float) ($row['active']['active_principal'] ?? 0),
-                'activeMonthlyInterest' => (float) ($row['active']['active_monthly_interest'] ?? 0),
-                'activeTotalInterest' => (float) ($row['active']['active_total_interest'] ?? 0),
-            ],
-            'badDebt' => [
-                'badCustomers' => (int) ($row['bad_debt']['bad_customers'] ?? 0),
-                'badPrincipal' => (float) ($row['bad_debt']['bad_principal'] ?? 0),
-                'badInterest' => (float) ($row['bad_debt']['bad_interest'] ?? 0),
-                'badTotal' => (float) ($row['bad_debt']['bad_total'] ?? 0),
-            ],
-        ];
-    })->values();
-    $adminMonthlyRows = collect($payload['adminMonthlyRows'] ?? [])->sortBy(function ($row) {
-        return sprintf('%04d-%02d', (int) $row['year'], (int) $row['month']);
-    })->map(function ($row) {
-        return [
-            'id' => (string) ($row['id'] ?? sprintf('%04d-%02d', (int) $row['year'], (int) $row['month'])),
-            'year' => (int) $row['year'],
-            'month' => (int) $row['month'],
-            'registered' => [
-                'customers' => (int) ($row['registered']['customers'] ?? 0),
-                'loanAmount' => (float) ($row['registered']['loan_amount'] ?? 0),
-                'interest' => (float) ($row['registered']['interest'] ?? 0),
-                'totalInterest' => (float) ($row['registered']['total_interest'] ?? 0),
-            ],
-            'generalPaid' => [
-                'principalPaid' => (float) ($row['general_paid']['principal_paid'] ?? 0),
-                'interestPaid' => (float) ($row['general_paid']['interest_paid'] ?? 0),
-                'interestDeducted' => (float) ($row['general_paid']['interest_deducted'] ?? 0),
-                'penaltiesReceived' => (float) ($row['general_paid']['penalties_received'] ?? 0),
-            ],
-            'paidOff' => [
-                'settledCustomers' => (int) ($row['paid_off']['settled_customers'] ?? 0),
-                'settledPrincipal' => (float) ($row['paid_off']['settled_principal'] ?? 0),
-                'settledInterest' => (float) ($row['paid_off']['settled_interest'] ?? 0),
-                'settledPenalties' => (float) ($row['paid_off']['settled_penalties'] ?? 0),
-                'prepaymentDiscount' => (float) ($row['paid_off']['prepayment_discount'] ?? 0),
-            ],
-            'activeOngoing' => [
-                'activeCustomers' => (int) ($row['active']['active_customers'] ?? 0),
-                'activePrincipal' => (float) ($row['active']['active_principal'] ?? 0),
-                'activeMonthlyInterest' => (float) ($row['active']['active_monthly_interest'] ?? 0),
-                'activeTotalInterest' => (float) ($row['active']['active_total_interest'] ?? 0),
-            ],
-            'badDebt' => [
-                'badCustomers' => (int) ($row['bad_debt']['bad_customers'] ?? 0),
-                'badPrincipal' => (float) ($row['bad_debt']['bad_principal'] ?? 0),
-                'badInterest' => (float) ($row['bad_debt']['bad_interest'] ?? 0),
-                'badTotal' => (float) ($row['bad_debt']['bad_total'] ?? 0),
-            ],
-        ];
-    })->values();
-    $adminLoanFilterPayload = [
-        'start_year' => $filters['start_year'],
-        'end_year' => $filters['end_year'],
-        'date_from' => $filters['date_from'] ?? null,
-        'date_to' => $filters['date_to'] ?? null,
-        'location_id' => $filters['location_id'],
-        'search' => $filters['search'],
-    ];
+    ['adminRows' => $adminRows, 'adminMonthlyRows' => $adminMonthlyRows, 'adminLoanFilterPayload' => $adminLoanFilterPayload]
+        = \Modules\LoanManagement\Helpers\AdminLoanReport::data($payload, $filters);
     $money = fn ($value) => '$'.number_format((float) $value, 2);
     $monthNames = [
         1 => $text('January', 'មករា'),
@@ -899,6 +816,7 @@
                         </div>
                     </div>
                 </form>
+                <div id="adminReportStatus" role="status" aria-live="polite"></div>
                 <form method="POST" action="{{ route('loan-management.language.switch') }}" id="adminLanguageForm" style="display:none;">
                     @csrf
                     <input type="hidden" name="language" id="adminLanguageInput" value="{{ $isKhmer ? 'km' : 'en' }}">
@@ -1135,11 +1053,68 @@
     <script>
         (function () {
             var form = document.getElementById('adminLoanFilter');
-            if (form) {
-                form.addEventListener('change', function (event) {
-                    if (event.target && (event.target.tagName === 'SELECT' || event.target.type === 'date') && event.target.name !== 'language') {
-                        form.submit();
+            var report = document.getElementById('admin-loan-react-root');
+            var statusLine = document.getElementById('adminReportStatus');
+            var pendingReport;
+
+            async function refreshReport(event) {
+                event.preventDefault();
+                var reset = event.type === 'click';
+                var fallback = report.querySelector('.admin-loan-fallback');
+                if (pendingReport) pendingReport.abort();
+                var request = pendingReport = new AbortController();
+                var url = new URL(form.action);
+                if (!reset) url.search = new URLSearchParams(new FormData(form));
+                report.setAttribute('aria-busy', 'true');
+                statusLine.textContent = targetLanguage === 'km' ? 'កំពុងផ្ទុក…' : 'Updating report…';
+                try {
+                    var response = await fetch(url, {headers: {Accept: fallback ? 'text/html' : 'application/json'}, signal: request.signal});
+                    if (!response.ok) throw new Error();
+                    if (fallback) {
+                        var html = await response.text();
+                        if (request !== pendingReport) return;
+                        var page = new DOMParser().parseFromString(html, 'text/html');
+                        var block = page.querySelector('.admin-loan-fallback');
+                        var filters = page.getElementById('adminLoanFilter');
+                        if (!block || !filters) throw new Error();
+                        fallback.replaceWith(block);
+                        adminLoanFilters = Object.fromEntries(new FormData(filters));
+                    } else {
+                        var data = await response.json();
+                        if (request !== pendingReport) return;
+                        if (!Array.isArray(data.adminRows) || !Array.isArray(data.adminMonthlyRows)) throw new Error();
+                        window.dispatchEvent(new CustomEvent('admin-loan:refresh', {detail: data}));
+                        adminLoanFilters = data.adminLoanFilterPayload;
+                        adminLoanExportUrl = data.exportUrl;
+                        var button = document.getElementById('export-xlsx-btn');
+                        if (button) button.setAttribute('data-export-xlsx-url', adminLoanExportUrl);
                     }
+                    if (reset) {
+                        form.elements.location_id.value = '';
+                        form.elements.search.value = '';
+                    }
+                    ['date_from', 'date_to'].forEach(function (key) {
+                        form.elements[key].value = adminLoanFilters[key];
+                        url.searchParams.set(key, adminLoanFilters[key]);
+                    });
+                    url.hash = window.location.hash;
+                    history.replaceState(history.state, '', url);
+                    statusLine.textContent = '';
+                } catch (error) {
+                    if (request !== pendingReport) return;
+                    statusLine.textContent = targetLanguage === 'km'
+                        ? 'មិនអាចផ្ទុកទិន្នន័យថ្មីបានទេ។ សូមចុចចម្រោះម្តងទៀត។'
+                        : 'Showing previous results. Select Filter to retry.';
+                } finally {
+                    if (request === pendingReport) report.removeAttribute('aria-busy');
+                }
+            }
+
+            if (form) {
+                form.addEventListener('submit', refreshReport);
+                form.querySelector('a').addEventListener('click', refreshReport);
+                form.addEventListener('change', function (event) {
+                    if (event.target.matches('select, input[type="date"]') && form.checkValidity()) refreshReport(event);
                 });
             }
 
