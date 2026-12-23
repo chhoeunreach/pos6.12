@@ -27,6 +27,22 @@ class LoginController extends Controller
     use AuthenticatesUsers;
 
     /**
+     * Maximum number of failed login attempts before a temporary lockout.
+     * Brute-force protection for /login (used by the ThrottlesLogins trait
+     * that AuthenticatesUsers already includes).
+     *
+     * @var int
+     */
+    protected $maxAttempts = 10;
+
+    /**
+     * Throttle window in minutes for failed login attempts.
+     *
+     * @var int
+     */
+    protected $decayMinutes = 2;
+
+    /**
      * Where to redirect users after login.
      *
      * @var string
